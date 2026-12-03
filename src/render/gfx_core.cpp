@@ -9,7 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
@@ -303,6 +302,10 @@ Backend ChooseBackend()
     const char *headless = SDL_getenv("OPENCMR2_HEADLESS");
     if ((headless != NULL && *headless != '0') || Platform_GetSettingInt("video.headless", 0))
         return backend = BACKEND_NULL;
+#ifdef __MORPHOS__
+    // Imported PC settings can request SDL_GPU. TinyGL is the hardware backend here.
+    return backend = BACKEND_GL;
+#else
     const char *wanted = Platform_GetSetting("video.graphics_api", "auto");
 #ifdef OPENCMR2_RENDERER_GL
     if (SDL_strcasecmp(wanted, "opengl") == 0)
@@ -321,6 +324,7 @@ Backend ChooseBackend()
     backend = BACKEND_GPU;
 #endif
     return backend;
+#endif
 }
 
 } // namespace
@@ -336,7 +340,11 @@ extern "C" unsigned long long Gfx_PrepareWindow(void)
 
 extern "C" const char *Gfx_GetRendererName(void)
 {
+#ifdef __MORPHOS__
+    return ChooseBackend() == BACKEND_GL ? "OpenCMR2 TinyGL" : "OpenCMR2 headless";
+#else
     return ChooseBackend() == BACKEND_GL ? "OpenCMR2 OpenGL" : "OpenCMR2 SDL_GPU";
+#endif
 }
 
 // ---- device and frame ----------------------------------------------------------------

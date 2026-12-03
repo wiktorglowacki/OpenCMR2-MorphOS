@@ -615,6 +615,10 @@ bool Platform_Init(int argc, char **argv)
     s_dataDir.clear();
     s_commandLine.clear();
     s_settings.clear();
+#ifdef __MORPHOS__
+    for (const char *key : { "video.outline_fonts", "video.vector_flags", "video.vector_icons", "video.vector_maps" })
+        s_settings[key] = "0";
+#endif
     s_dirCache.clear();
     s_setupCanceled = false;
     // The identifier names the window for the desktop (the Wayland app ID,
@@ -855,6 +859,10 @@ bool Translate(const SDL_Event &e, SysEvent *out)
     case SDL_EVENT_WINDOW_RESTORED:
         out->type = SYS_EVENT_RESTORED;
         return !RunInBackground();
+    // The renderer re-reads the granted window size every frame, so a resize
+    // needs no game event; the game's own resolution is unchanged.
+    case SDL_EVENT_WINDOW_RESIZED:
+        return false;
     case SDL_EVENT_KEY_DOWN:
         // Alt+Enter switches between fullscreen and a window. The game reads
         // the keyboard state too, so Enter is hidden from it until released
@@ -934,8 +942,13 @@ extern "C" BOOL Sys_CreateWindow(const char *title, BOOL fullscreen)
     // The renderer sizes the window once it knows the resolution, and says
     // what kind of window it draws in (OpenGL's).
     SDL_WindowFlags flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY | (SDL_WindowFlags)Gfx_PrepareWindow();
+#ifdef __MORPHOS__
+    // MorphOS SDL3 requires TinyGL context creation on a windowed surface before fullscreen.
+    (void)fullscreen;
+#else
     if (fullscreen)
         flags |= SDL_WINDOW_FULLSCREEN;
+#endif
     s_window = SDL_CreateWindow(title, 640, 480, flags);
     if (s_window == NULL) {
         Sys_Log("SDL_CreateWindow failed: %s", SDL_GetError());
@@ -956,6 +969,7 @@ extern "C" BOOL Sys_CreateWindow(const char *title, BOOL fullscreen)
 extern "C" void Sys_DestroyWindow(void)
 {
     if (s_window != NULL) {
+        Gfx_Shutdown();
         SDL_DestroyWindow(s_window);
         s_window = NULL;
     }
