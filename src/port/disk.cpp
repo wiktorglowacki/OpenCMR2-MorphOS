@@ -14,6 +14,15 @@
 #elif defined(__APPLE__)
 #include <malloc/malloc.h>
 #define ALLOCATION_SIZE(p) malloc_size(p)
+#elif defined(__MORPHOS__)
+// libnix keeps the pool block's size in the word before the block, or in
+// the one before that when it aligned the block to 8 bytes.
+static size_t AllocationSize(const void *p)
+{
+    const uint32_t *q = (const uint32_t *)p;
+    return q[-1] ? q[-1] - 4 : q[-2] - 8;
+}
+#define ALLOCATION_SIZE(p) AllocationSize(p)
 #else
 #include <malloc.h>
 #define ALLOCATION_SIZE(p) malloc_usable_size(p)

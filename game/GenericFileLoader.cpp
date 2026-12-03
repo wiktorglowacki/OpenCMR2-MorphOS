@@ -1,5 +1,6 @@
 #include "GenericFileLoader.h"
 #include "FileBuffer.h"
+#include "port/disk.h"
 #include <string.h>
 
 GenericFile CGenericFileLoader::m_genericFile;
@@ -22,7 +23,10 @@ bool CGenericFileLoader::ReadIntoFileRecord(char *fileName, GenericFile *param_2
     if (param_2->buffer != NULL)
     {
         param_2->fileSize = GetGenericFileSize();
-        return true;
+        if (Disk_ConvertArchive(param_2->buffer, param_2->fileSize))
+            return true;
+        CFileBuffer::FreeGenericFileBuffer(param_2->buffer);
+        param_2->buffer = NULL;
     }
 
     param_2->fileSize = 0;

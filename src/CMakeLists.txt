@@ -51,6 +51,7 @@ add_library(opencmr2_platform STATIC
     platform/keys.cpp
     platform/msvcrt.cpp
     port/disk.cpp
+    port/disk_order.cpp
     port/replay_disk.cpp
     $<TARGET_OBJECTS:cmr2_game>)
 target_sources(opencmr2_platform PRIVATE diagnostics/observer.cpp diagnostics/timing.cpp)

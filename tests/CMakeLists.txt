@@ -177,3 +177,7 @@ if(WIN32)
         endif()
     endforeach()
 endif()
+
+add_executable(archive_directory_test archive_directory.cpp)
+target_link_libraries(archive_directory_test PRIVATE opencmr2_platform)
+add_test(NAME archive_directory COMMAND archive_directory_test)

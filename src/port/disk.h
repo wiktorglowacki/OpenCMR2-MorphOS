@@ -14,12 +14,19 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "port/types.h"
+
 struct DiskRun {
     unsigned short disk, native, size;
 };
 
 struct DiskPointer {
     unsigned short disk, native;
+};
+
+/* count little-endian values of size bytes from offset of a file record. */
+struct DiskSwap {
+    unsigned short offset, size, count;
 };
 
 struct DiskLayout {
@@ -29,6 +36,8 @@ struct DiskLayout {
     int runCount;
     const DiskPointer *pointers;
     int pointerCount;
+    const DiskSwap *swaps;
+    int swapCount;
 };
 
 /* The 32-bit value at offset off of a file record. -1 means none. */
@@ -75,6 +84,18 @@ void Disk_Unpack(void *native, const void *record, const DiskLayout *layout);
 /* The reverse: writes a native record in the file layout; pointer fields
  * keep the low 32 bits of the pointer (addresses are not comparable anyway). */
 void Disk_Pack(void *record, const void *native, const DiskLayout *layout);
+
+/* Game data files are little-endian. Big-endian hosts convert each file to
+   native byte order once, when it is loaded (port/disk_order.cpp); on
+   little-endian hosts no byte swapping is needed. */
+/* count values of size bytes at p. */
+void Disk_SwapValues(void *p, unsigned size, unsigned count);
+/* count file records of layout's type at p. */
+void Disk_SwapRecords(void *p, const struct DiskLayout *layout, unsigned count);
+/* A file the game loaded, by the extension of its name. */
+void Disk_ConvertFile(const char *name, void *data, uint32_t size);
+/* Validate a BFL directory before exposing its members to the game. */
+bool Disk_ConvertArchive(void *data, uint32_t size);
 
 /* Frees native storage together with the game buffer that holds fileData:
  * CFileBuffer::FreeGenericFileBuffer of that buffer frees it. */

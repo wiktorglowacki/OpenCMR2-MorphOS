@@ -38,7 +38,16 @@ static const DiskPointer g_diskPointers_SceneNode[] = {
 };
 static_assert(sizeof(SceneNode) == 0x18c, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_SceneNode = {0x18c, sizeof(SceneNode), g_diskRuns_SceneNode, sizeof(g_diskRuns_SceneNode) / sizeof(DiskRun), g_diskPointers_SceneNode, sizeof(g_diskPointers_SceneNode) / sizeof(DiskPointer)};
+// SceneNode: unknown bytes, not swapped: 0x34+0x24, 0x15c+0x10, 0x17d+0x3
+static const DiskSwap g_diskSwaps_SceneNode[] = {
+    {0x0, 4, 7},
+    {0x1c, 2, 10},
+    {0x30, 4, 1},
+    {0x58, 4, 65},
+    {0x16c, 4, 4},
+    {0x180, 4, 2},
+};
+static const DiskLayout g_diskLayout_SceneNode = {0x18c, sizeof(SceneNode), g_diskRuns_SceneNode, sizeof(g_diskRuns_SceneNode) / sizeof(DiskRun), g_diskPointers_SceneNode, sizeof(g_diskPointers_SceneNode) / sizeof(DiskPointer), g_diskSwaps_SceneNode, sizeof(g_diskSwaps_SceneNode) / sizeof(DiskSwap)};
 #define DISK_SceneNode_pNext 0x0
 #define DISK_SceneNode_pFirstChild 0x4
 #define DISK_SceneNode_pParent 0x8
@@ -173,7 +182,13 @@ static const DiskPointer g_diskPointers_Mesh[] = {
 };
 static_assert(sizeof(Mesh) == 0x120, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_Mesh = {0x120, sizeof(Mesh), g_diskRuns_Mesh, sizeof(g_diskRuns_Mesh) / sizeof(DiskRun), g_diskPointers_Mesh, sizeof(g_diskPointers_Mesh) / sizeof(DiskPointer)};
+// Mesh: unknown bytes, not swapped: 0x0+0xc, 0x104+0x4, 0x108+0x4
+static const DiskSwap g_diskSwaps_Mesh[] = {
+    {0xc, 4, 62},
+    {0x10c, 4, 1},
+    {0x114, 4, 3},
+};
+static const DiskLayout g_diskLayout_Mesh = {0x120, sizeof(Mesh), g_diskRuns_Mesh, sizeof(g_diskRuns_Mesh) / sizeof(DiskRun), g_diskPointers_Mesh, sizeof(g_diskPointers_Mesh) / sizeof(DiskPointer), g_diskSwaps_Mesh, sizeof(g_diskSwaps_Mesh) / sizeof(DiskSwap)};
 #define DISK_Mesh_pVertexData 0xc
 #define DISK_Mesh_pField20 0x20
 #define DISK_Mesh_pTriangles 0x24
@@ -200,7 +215,13 @@ static const DiskPointer g_diskPointers_StageObject[] = {
 };
 static_assert(sizeof(StageObject) == 0xa0, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_StageObject = {0xa0, sizeof(StageObject), g_diskRuns_StageObject, sizeof(g_diskRuns_StageObject) / sizeof(DiskRun), g_diskPointers_StageObject, sizeof(g_diskPointers_StageObject) / sizeof(DiskPointer)};
+// StageObject: unknown bytes, not swapped: 0x15+0x3, 0x58+0x40
+static const DiskSwap g_diskSwaps_StageObject[] = {
+    {0x0, 4, 5},
+    {0x18, 4, 16},
+    {0x98, 4, 2},
+};
+static const DiskLayout g_diskLayout_StageObject = {0xa0, sizeof(StageObject), g_diskRuns_StageObject, sizeof(g_diskRuns_StageObject) / sizeof(DiskRun), g_diskPointers_StageObject, sizeof(g_diskPointers_StageObject) / sizeof(DiskPointer), g_diskSwaps_StageObject, sizeof(g_diskSwaps_StageObject) / sizeof(DiskSwap)};
 #define DISK_StageObject_pMesh 0xc
 #define DISK_StageObject_pNext 0x98
 
@@ -229,7 +250,10 @@ static const DiskPointer g_diskPointers_Sector[] = {
 };
 static_assert(sizeof(Sector) == 0x88, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_Sector = {0x88, sizeof(Sector), g_diskRuns_Sector, sizeof(g_diskRuns_Sector) / sizeof(DiskRun), g_diskPointers_Sector, sizeof(g_diskPointers_Sector) / sizeof(DiskPointer)};
+static const DiskSwap g_diskSwaps_Sector[] = {
+    {0x0, 4, 34},
+};
+static const DiskLayout g_diskLayout_Sector = {0x88, sizeof(Sector), g_diskRuns_Sector, sizeof(g_diskRuns_Sector) / sizeof(DiskRun), g_diskPointers_Sector, sizeof(g_diskPointers_Sector) / sizeof(DiskPointer), g_diskSwaps_Sector, sizeof(g_diskSwaps_Sector) / sizeof(DiskSwap)};
 #define DISK_Sector_pMesh 0x10
 #define DISK_Sector_pObjects 0x14
 #define DISK_Sector_pFirstNode 0x1c
@@ -251,7 +275,12 @@ static const DiskPointer g_diskPointers_MeshCollisionRecord[] = {
 };
 static_assert(sizeof(MeshCollisionRecord) == 0x5c, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_MeshCollisionRecord = {0x5c, sizeof(MeshCollisionRecord), g_diskRuns_MeshCollisionRecord, sizeof(g_diskRuns_MeshCollisionRecord) / sizeof(DiskRun), g_diskPointers_MeshCollisionRecord, sizeof(g_diskPointers_MeshCollisionRecord) / sizeof(DiskPointer)};
+// MeshCollisionRecord: unknown bytes, not swapped: 0x1+0x3, 0x50+0x8
+static const DiskSwap g_diskSwaps_MeshCollisionRecord[] = {
+    {0x4, 4, 19},
+    {0x58, 4, 1},
+};
+static const DiskLayout g_diskLayout_MeshCollisionRecord = {0x5c, sizeof(MeshCollisionRecord), g_diskRuns_MeshCollisionRecord, sizeof(g_diskRuns_MeshCollisionRecord) / sizeof(DiskRun), g_diskPointers_MeshCollisionRecord, sizeof(g_diskPointers_MeshCollisionRecord) / sizeof(DiskPointer), g_diskSwaps_MeshCollisionRecord, sizeof(g_diskSwaps_MeshCollisionRecord) / sizeof(DiskSwap)};
 #define DISK_MeshCollisionRecord_pNext 0x58
 
 // Car: 0xc24 bytes in files, 0xc68 on 64-bit targets.
@@ -299,7 +328,17 @@ static const DiskPointer g_diskPointers_Car[] = {
 };
 static_assert(sizeof(Car) == 0xc24, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_Car = {0xc24, sizeof(Car), g_diskRuns_Car, sizeof(g_diskRuns_Car) / sizeof(DiskRun), g_diskPointers_Car, sizeof(g_diskPointers_Car) / sizeof(DiskPointer)};
+// Car: unknown bytes, not swapped: 0x1d4+0x4, 0xa6c+0x4, 0xa94+0x4, 0xaea+0x14, 0xb35+0xd, 0xb35+0x9, 0xb40+0x2
+static const DiskSwap g_diskSwaps_Car[] = {
+    {0x0, 4, 116},
+    {0x1d8, 4, 549},
+    {0xa70, 4, 9},
+    {0xa98, 4, 1},
+    {0xa9c, 2, 39},
+    {0xafe, 2, 14},
+    {0xb48, 4, 55},
+};
+static const DiskLayout g_diskLayout_Car = {0xc24, sizeof(Car), g_diskRuns_Car, sizeof(g_diskRuns_Car) / sizeof(DiskRun), g_diskPointers_Car, sizeof(g_diskPointers_Car) / sizeof(DiskPointer), g_diskSwaps_Car, sizeof(g_diskSwaps_Car) / sizeof(DiskSwap)};
 #define DISK_Car_pSceneRoot 0x71c
 #define DISK_Car_pBodyNode 0x720
 #define DISK_Car_pAlternateBodyNode 0x724
@@ -412,7 +451,12 @@ static const DiskPointer g_diskPointers_CarPartSet[] = {
 };
 static_assert(sizeof(CarPartSet) == 0x4d0, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_CarPartSet = {0x4d0, sizeof(CarPartSet), g_diskRuns_CarPartSet, sizeof(g_diskRuns_CarPartSet) / sizeof(DiskRun), g_diskPointers_CarPartSet, sizeof(g_diskPointers_CarPartSet) / sizeof(DiskPointer)};
+// CarPartSet: unknown bytes, not swapped: 0x46a+0x2
+static const DiskSwap g_diskSwaps_CarPartSet[] = {
+    {0x0, 4, 280},
+    {0x46c, 4, 25},
+};
+static const DiskLayout g_diskLayout_CarPartSet = {0x4d0, sizeof(CarPartSet), g_diskRuns_CarPartSet, sizeof(g_diskRuns_CarPartSet) / sizeof(DiskRun), g_diskPointers_CarPartSet, sizeof(g_diskPointers_CarPartSet) / sizeof(DiskPointer), g_diskSwaps_CarPartSet, sizeof(g_diskSwaps_CarPartSet) / sizeof(DiskSwap)};
 
 // ReplayStream: 0x110 bytes in files, 0x138 on 64-bit targets.
 #if UINTPTR_MAX > 0xffffffffu
@@ -448,7 +492,14 @@ static const DiskPointer g_diskPointers_ReplayStream[] = {
 };
 static_assert(sizeof(ReplayStream) == 0x110, "run tools/gen_disk_layouts.py");
 #endif
-static const DiskLayout g_diskLayout_ReplayStream = {0x110, sizeof(ReplayStream), g_diskRuns_ReplayStream, sizeof(g_diskRuns_ReplayStream) / sizeof(DiskRun), g_diskPointers_ReplayStream, sizeof(g_diskPointers_ReplayStream) / sizeof(DiskPointer)};
+static const DiskSwap g_diskSwaps_ReplayStream[] = {
+    {0x0, 4, 8},
+    {0x24, 4, 53},
+    {0xfc, 2, 4},
+    {0x104, 4, 1},
+    {0x108, 2, 2},
+};
+static const DiskLayout g_diskLayout_ReplayStream = {0x110, sizeof(ReplayStream), g_diskRuns_ReplayStream, sizeof(g_diskRuns_ReplayStream) / sizeof(DiskRun), g_diskPointers_ReplayStream, sizeof(g_diskPointers_ReplayStream) / sizeof(DiskPointer), g_diskSwaps_ReplayStream, sizeof(g_diskSwaps_ReplayStream) / sizeof(DiskSwap)};
 #define DISK_ReplayStream_pInputs 0x24
 #define DISK_ReplayStream_pInputLane 0x28
 #define DISK_ReplayStream_pInputRecLane 0x2c
@@ -458,5 +509,27 @@ static const DiskLayout g_diskLayout_ReplayStream = {0x110, sizeof(ReplayStream)
 #define DISK_ReplayStream_pFrames 0x3c
 #define DISK_ReplayStream_pSamples 0x40
 #define DISK_ReplayStream_pLaneSamples 0x104
+
+// MeshTriangle: 0x4c bytes in files, 0x4c on 64-bit targets.
+#if UINTPTR_MAX > 0xffffffffu
+static const DiskRun g_diskRuns_MeshTriangle[] = {
+    {0x0, 0x0, 0x4c},
+};
+static const DiskPointer g_diskPointers_MeshTriangle[] = {
+};
+static_assert(sizeof(MeshTriangle) == 0x4c, "run tools/gen_disk_layouts.py");
+#else
+static const DiskRun g_diskRuns_MeshTriangle[] = {{0, 0, 0x4c}};
+static const DiskPointer g_diskPointers_MeshTriangle[] = {
+};
+static_assert(sizeof(MeshTriangle) == 0x4c, "run tools/gen_disk_layouts.py");
+#endif
+// MeshTriangle: unknown bytes, not swapped: 0x2+0x2, 0x46+0x6
+static const DiskSwap g_diskSwaps_MeshTriangle[] = {
+    {0x0, 2, 1},
+    {0x4, 4, 12},
+    {0x40, 2, 3},
+};
+static const DiskLayout g_diskLayout_MeshTriangle = {0x4c, sizeof(MeshTriangle), g_diskRuns_MeshTriangle, sizeof(g_diskRuns_MeshTriangle) / sizeof(DiskRun), g_diskPointers_MeshTriangle, sizeof(g_diskPointers_MeshTriangle) / sizeof(DiskPointer), g_diskSwaps_MeshTriangle, sizeof(g_diskSwaps_MeshTriangle) / sizeof(DiskSwap)};
 
 #endif

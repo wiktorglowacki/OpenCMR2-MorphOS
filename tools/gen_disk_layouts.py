@@ -12,7 +12,11 @@ out) and x86-64, and writes for each record type:
 - runs: byte ranges without pointers, copied as they are (their internal
   layout is checked to be the same on both targets);
 - pointers: fields that hold a 32-bit offset in the file and a native pointer
-  in memory, with both offsets, so the loader can relocate them.
+  in memory, with both offsets, so the loader can relocate them;
+- swaps: the 2-, 4- and 8-byte values of the file record, which big-endian
+  hosts byte-swap when the file is loaded (port/disk_order.cpp). Byte arrays
+  named field_0x... that no typed member overlays are listed: their contents
+  are unknown.
 
     tools/gen_disk_layouts.py [--check]
 
@@ -30,18 +34,23 @@ OUTPUT = ROOT / "src/port/disk_layouts.h"
 HEADERS = ["SceneNode.h", "Mesh.h", "Sector.h", "MeshCollisionRecord.h", "Car.h", "CarParts.h", "ReplayStream.h"]
 # Stage mesh file records, then the per-car records the state capture writes
 # in the original layout (tests/stage_probe.cpp).
-RECORDS = ["SceneNode", "Mesh", "StageObject", "Sector", "MeshCollisionRecord", "Car", "CarPartSet", "ReplayStream"]
+RECORDS = ["SceneNode", "Mesh", "StageObject", "Sector", "MeshCollisionRecord", "Car", "CarPartSet", "ReplayStream",
+           "MeshTriangle"]
+SCALARS = {"char": 1, "signed char": 1, "unsigned char": 1, "bool": 1, "short": 2, "unsigned short": 2,
+           "int": 4, "unsigned int": 4, "long": 4, "unsigned long": 4, "float": 4, "double": 8,
+           "long long": 8, "unsigned long long": 8}
 TARGETS = {"disk": "i386-pc-linux-gnu", "native": "x86_64-pc-linux-gnu",
            "windows": "x86_64-pc-windows-msvc"}
 LINE = re.compile(r"^\s*(\d+)(?::\d+-\d+)? \|( *)(\S.*)$")
 
 
-def dump(target, optional=False):
+def dump(target, optional=False, canonical=False):
     source = "".join(f'#include "{h}"\n' for h in HEADERS)
     source += "".join(f"int sizeof_{r} = sizeof({r});\n" for r in RECORDS)
     cmd = ["clang++", "-target", target, "-fsyntax-only", "-x", "c++", "-std=gnu++17", "-fms-extensions",
            "-Wno-everything", f"-I{ROOT / 'game'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'src/port/compat'}",
-           "-include", str(ROOT / "src/port/types.h"), "-Xclang", "-fdump-record-layouts", "-"]
+           "-include", str(ROOT / "src/port/types.h"), "-Xclang",
+           "-fdump-record-layouts-canonical" if canonical else "-fdump-record-layouts", "-"]
     result = subprocess.run(cmd, input=source, capture_output=True, text=True)
     if result.returncode != 0:
         if optional:
@@ -76,6 +85,65 @@ def leaves(text, record):
             count = int(m.group(1)) if m else 1
         out.append((".".join(stack), offset, count))
     return out, int(block.group(2))
+
+
+def swaps(record):
+    """(offset, size) of every multi-byte value of record in the file layout,
+    the unknown byte arrays (field_0x...) no typed member overlays, and its size."""
+    block = re.search(r"\*\*\* Dumping AST Record Layout\n\s*0 \| (?:struct|class|union) %s\n(.*?)\n\s*\| \[sizeof=(\d+)"
+                      % re.escape(record), DUMP, re.S)
+    if not block:
+        sys.exit(f"no layout for {record}")
+    rows = [m for m in map(LINE.match, block.group(1).split("\n")) if m]
+    values, unknown = {}, []
+    for i, m in enumerate(rows):
+        depth, text = len(m.group(2)) // 2, m.group(3)
+        if i + 1 < len(rows) and len(rows[i + 1].group(2)) // 2 > depth:
+            continue
+        offset, name = int(m.group(1)), text.split()[-1]
+        if ":" in m.group(0).split("|")[0]:
+            sys.exit(f"{record}.{name} is a bitfield: convert it by hand")
+        kind = re.match(r"^(.*?)((?:\[\d+\])*)$", text[:len(text) - len(name)].strip())
+        element, count = kind.group(1).strip(), 1
+        for n in re.findall(r"\d+", kind.group(2)):
+            count *= int(n)
+        if element.endswith("*"):
+            size = 4
+        elif element in SCALARS:
+            size = SCALARS[element]
+        elif element.split(" ", 1)[0] in ("struct", "union"):
+            sub, subUnknown, step = swaps(element.split(" ", 1)[1])
+            for k in range(count):
+                for o, z in sub:
+                    values.setdefault(offset + k * step + o, set()).add(z)
+                unknown += [(offset + k * step + o, n) for o, n in subUnknown]
+            continue
+        else:
+            sys.exit(f"{record}.{name}: unknown type {element}")
+        if size == 1:
+            if count > 1 and name.startswith("field_"):
+                unknown.append((offset, count))
+            continue
+        for k in range(count):
+            values.setdefault(offset + k * size, set()).add(size)
+    out = []
+    for o in sorted(values):
+        if len(values[o]) > 1 or (out and out[-1][0] + out[-1][1] > o):
+            sys.exit(f"{record}: values of different sizes overlap at 0x{o:x}")
+        out.append((o, values[o].pop()))
+    unknown = [(a, n) for a, n in unknown if not any(o < a + n and a < o + z for o, z in out)]
+    return out, unknown, int(block.group(2))
+
+
+def swap_runs(values):
+    """Consecutive values of one size as (offset, size, count)."""
+    out = []
+    for o, z in values:
+        if out and out[-1][1] == z and out[-1][0] + z * out[-1][2] == o:
+            out[-1][2] += 1
+        else:
+            out.append([o, z, 1])
+    return out
 
 
 def layout(disk, native, record):
@@ -120,7 +188,9 @@ def layout(disk, native, record):
 
 
 def generate():
+    global DUMP
     disk, native = dump(TARGETS["disk"]), dump(TARGETS["native"])
+    DUMP = dump(TARGETS["disk"], canonical=True)
     windows = dump(TARGETS["windows"], optional=True)
     out = ["// Generated by tools/gen_disk_layouts.py from the game headers. Do not edit.",
            "// File records of the stage mesh loader (see that script): byte runs copied",
@@ -147,9 +217,16 @@ def generate():
         out.append("};")
         out.append(f"static_assert(sizeof({record}) == 0x{dsize:x}, \"run tools/gen_disk_layouts.py\");")
         out.append("#endif")
+        values, unknown, _ = swaps(record)
+        if unknown:
+            out.append(f"// {record}: unknown bytes, not swapped: " + ", ".join(f"0x{o:x}+0x{n:x}" for o, n in unknown))
+        out.append(f"static const DiskSwap g_diskSwaps_{record}[] = {{")
+        out += [f"    {{0x{o:x}, {z}, {n}}}," for o, z, n in swap_runs(values)]
+        out.append("};")
         out.append(f"static const DiskLayout g_diskLayout_{record} = {{0x{dsize:x}, sizeof({record}), "
                    f"g_diskRuns_{record}, sizeof(g_diskRuns_{record}) / sizeof(DiskRun), "
-                   f"g_diskPointers_{record}, sizeof(g_diskPointers_{record}) / sizeof(DiskPointer)}};")
+                   f"g_diskPointers_{record}, sizeof(g_diskPointers_{record}) / sizeof(DiskPointer), "
+                   f"g_diskSwaps_{record}, sizeof(g_diskSwaps_{record}) / sizeof(DiskSwap)}};")
         for a, b, n in pointers:
             if "[" not in n:
                 out.append(f"#define DISK_{record}_{n.split('.')[-1]} 0x{a:x}")
