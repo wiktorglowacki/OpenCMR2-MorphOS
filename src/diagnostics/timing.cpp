@@ -1,10 +1,12 @@
 #include "diagnostics/timing.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
 
 namespace Diagnostics {
 static TimingObserver profile;
-static const char *profilePath = nullptr;
+static std::string profilePath;
 void TimingObserver::BeginFrame() {
     frameStart = SDL_GetTicksNS();
     current = {};
@@ -36,16 +38,22 @@ bool TimingObserver::Write(const char *path) const {
     return fclose(file) == 0 && ok;
 }
 void StartProfileFromEnvironment() {
-    profilePath = SDL_getenv("OPENCMR2_PROFILE");
-    if (profilePath && *profilePath && !observer) {
+    // MorphOS's SDL library caches a different environment from the Shell.
+#ifdef __MORPHOS__
+    const char *path = std::getenv("OPENCMR2_PROFILE");
+#else
+    const char *path = SDL_getenv("OPENCMR2_PROFILE");
+#endif
+    if (path && *path && !observer) {
+        profilePath = path;
         observer = &profile;
-        fprintf(stderr, "CPU profile enabled: %s (up to 1000000 frames)\n", profilePath);
-    } else profilePath = nullptr;
+        fprintf(stderr, "CPU profile enabled: %s (up to 1000000 frames)\n", profilePath.c_str());
+    } else profilePath.clear();
 }
 void StopProfile() {
-    if (!profilePath) return;
+    if (profilePath.empty()) return;
     observer = nullptr;
-    fprintf(stderr, "CPU profile %s: %s\n", profile.Write(profilePath) ? "saved" : "FAILED", profilePath);
-    profilePath = nullptr;
+    fprintf(stderr, "CPU profile %s: %s\n", profile.Write(profilePath.c_str()) ? "saved" : "FAILED", profilePath.c_str());
+    profilePath.clear();
 }
 }
