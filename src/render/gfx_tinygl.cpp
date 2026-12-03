@@ -907,7 +907,7 @@ struct Executor : GfxExecutor {
     // Lights in world space, set with the view as the modelview. Eye space is
     // mirrored in z (OpenGL's eye looks down -z, Direct3D's down +z), for the
     // fog depth, the infinite viewer and the reflection vector.
-    void ApplyLighting(const GfxDrawState &s, bool tl)
+    void ApplyLighting(const GfxDrawState &s, const GfxLightState &ls, bool tl)
     {
         LightKey k;
         memset(&k, 0, sizeof(k));
@@ -925,9 +925,9 @@ struct Executor : GfxExecutor {
             k.sources[2] = s.ambientSource;
             k.sources[3] = s.emissiveSource;
             for (int i = 0; i < 8; i++)
-                k.enabled[i] = s.lightEnabled[i] && !(pointsOff && s.lights[i].type != GFX_LIGHT_DIRECTIONAL);
-            k.material = s.material;
-            memcpy(k.lights, s.lights, sizeof(k.lights));
+                k.enabled[i] = ls.lightEnabled[i] && !(pointsOff && ls.lights[i].type != GFX_LIGHT_DIRECTIONAL);
+            k.material = ls.material;
+            memcpy(k.lights, ls.lights, sizeof(k.lights));
             k.view = s.view;
         }
         if (!Changed(cache.light, k))
@@ -955,8 +955,8 @@ struct Executor : GfxExecutor {
         GLenum track = cA && cD ? GL_AMBIENT_AND_DIFFUSE : cD ? GL_DIFFUSE : cA ? GL_AMBIENT : cE ? GL_EMISSION
                        : cS                                ? GL_SPECULAR
                                                            : 0;
-        float ambient[4], emissive[4] = { s.material.emissive.r, s.material.emissive.g, s.material.emissive.b,
-                                          s.material.emissive.a };
+        float ambient[4], emissive[4] = { ls.material.emissive.r, ls.material.emissive.g, ls.material.emissive.b,
+                                          ls.material.emissive.a };
         float lightAmbient = 1.0f;
         Color(s.ambient, ambient);
         if (cE && cA) {
@@ -970,20 +970,20 @@ struct Executor : GfxExecutor {
                 float sum = ambient[c];
                 for (int i = 0; i < 8; i++)
                     if (k.enabled[i])
-                        sum += (&s.lights[i].ambient.r)[c];
-                emissive[c] = sum * (&s.material.ambient.r)[c];
+                        sum += (&ls.lights[i].ambient.r)[c];
+                emissive[c] = sum * (&ls.material.ambient.r)[c];
                 ambient[c] = 1.0f;
             }
             lightAmbient = 0.0f;
         }
         float specular[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         if (s.specular)
-            memcpy(specular, &s.material.specular, sizeof(specular));
-        glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, &s.material.diffuse.r);
-        glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, &s.material.ambient.r);
+            memcpy(specular, &ls.material.specular, sizeof(specular));
+        glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, &ls.material.diffuse.r);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, &ls.material.ambient.r);
         glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, specular);
         glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, emissive);
-        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, std::clamp(s.material.power, 0.0f, 128.0f));
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, std::clamp(ls.material.power, 0.0f, 128.0f));
         if (track != 0) {
             glColorMaterial(GL_FRONT_AND_BACK, track);
             glEnable(GL_COLOR_MATERIAL);
@@ -998,7 +998,7 @@ struct Executor : GfxExecutor {
             Toggle(light, k.enabled[i]);
             if (!k.enabled[i])
                 continue;
-            const GfxLight &l = s.lights[i];
+            const GfxLight &l = ls.lights[i];
             glLightfv(light, GL_DIFFUSE, &l.diffuse.r);
             glLightfv(light, GL_SPECULAR, &l.specular.r);
             float a[4] = { l.ambient.r * lightAmbient, l.ambient.g * lightAmbient, l.ambient.b * lightAmbient,
@@ -1205,7 +1205,7 @@ struct Executor : GfxExecutor {
     // OPENCMR2_TINYGL_CPU_LIGHTING lights all such draws here,
     // OPENCMR2_TINYGL_GL_LIGHTING none. Specular is omitted because these draws
     // are lit without it. OPENCMR2_TINYGL_NO_GLSL lights here what LitProgram would.
-    static void LightVertices(const GfxDrawState &s, const GfxVertex *v, uint32_t count, Vertex *out)
+    static void LightVertices(const GfxDrawState &s, const GfxLightState &ls, const GfxVertex *v, uint32_t count, Vertex *out)
     {
         struct Light { const GfxLight *l; float dir[3], range2, cosInner, cosOuter; };
         Light lights[8];
@@ -1213,9 +1213,9 @@ struct Executor : GfxExecutor {
         float base[4];
         Color(s.ambient, base);
         for (int i = 0; i < 8; i++) {
-            if (!s.lightEnabled[i])
+            if (!ls.lightEnabled[i])
                 continue;
-            const GfxLight &l = s.lights[i];
+            const GfxLight &l = ls.lights[i];
             Light &o = lights[n++];
             o.l = &l;
             float len = sqrtf(l.direction.x * l.direction.x + l.direction.y * l.direction.y + l.direction.z * l.direction.z);
@@ -1297,9 +1297,9 @@ struct Executor : GfxExecutor {
             auto source = [&](int src, const GfxColorValue &material) {
                 return src == GFX_MCS_COLOR1 ? vertex : src == GFX_MCS_COLOR2 ? spec : &material.r;
             };
-            const float *ambient = source(s.ambientSource, s.material.ambient),
-                        *diffuse = source(s.diffuseSource, s.material.diffuse),
-                        *emissive = source(s.emissiveSource, s.material.emissive);
+            const float *ambient = source(s.ambientSource, ls.material.ambient),
+                        *diffuse = source(s.diffuseSource, ls.material.diffuse),
+                        *emissive = source(s.emissiveSource, ls.material.emissive);
             for (int c = 0; c < 3; c++)
                 out[i].color[c] =
                     (uint8_t)(std::clamp(emissive[c] + ambient[c] * amb[c] + diffuse[c] * dif[c], 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -1310,15 +1310,15 @@ struct Executor : GfxExecutor {
     // Out of every point light's reach, a draw lit with the vertex colour as
     // emission and no directional diffuse light is the vertex colour plus a
     // constant: false, or that constant (0..255) and the alpha in out.
-    static bool FlatEmissive(const GfxDrawState &s, float out[4])
+    static bool FlatEmissive(const GfxDrawState &s, const GfxLightState &ls, float out[4])
     {
         if (s.ambientSource != GFX_MCS_MATERIAL || s.diffuseSource != GFX_MCS_MATERIAL)
             return false;
         float a[4];
         Color(s.ambient, a);
         for (int i = 0; i < 8; i++) {
-            const GfxLight &l = s.lights[i];
-            if (!s.lightEnabled[i] || l.type != GFX_LIGHT_DIRECTIONAL)
+            const GfxLight &l = ls.lights[i];
+            if (!ls.lightEnabled[i] || l.type != GFX_LIGHT_DIRECTIONAL)
                 continue;
             if (l.diffuse.r > 0.0f || l.diffuse.g > 0.0f || l.diffuse.b > 0.0f)
                 return false;
@@ -1326,14 +1326,14 @@ struct Executor : GfxExecutor {
                 a[c] += (&l.ambient.r)[c];
         }
         for (int c = 0; c < 3; c++)
-            out[c] = std::max(0.0f, (&s.material.ambient.r)[c] * a[c] * 255.0f);
-        out[3] = std::clamp(s.material.diffuse.a, 0.0f, 1.0f) * 255.0f + 0.5f;
+            out[c] = std::max(0.0f, (&ls.material.ambient.r)[c] * a[c] * 255.0f);
+        out[3] = std::clamp(ls.material.diffuse.a, 0.0f, 1.0f) * 255.0f + 0.5f;
         return true;
     }
 
     // Stage draws near the car only (texture times vertex colour, one point
     // light, no fog); others stay in LightVertices.
-    bool LitShape(const GfxDrawState &s) const
+    bool LitShape(const GfxDrawState &s, const GfxLightState &ls) const
     {
         const GfxStageState &a = s.stages[0];
         auto texDiffuse = [](int op, int x, int y) {
@@ -1347,8 +1347,8 @@ struct Executor : GfxExecutor {
             return false;
         int points = 0;
         for (int i = 0; i < 8; i++) {
-            const GfxLight &l = s.lights[i];
-            if (!s.lightEnabled[i])
+            const GfxLight &l = ls.lights[i];
+            if (!ls.lightEnabled[i])
                 continue;
             const bool diffuse = l.diffuse.r > 0.0f || l.diffuse.g > 0.0f || l.diffuse.b > 0.0f;
             if (l.type == GFX_LIGHT_SPOT || (l.type == GFX_LIGHT_DIRECTIONAL && diffuse))
@@ -1358,14 +1358,14 @@ struct Executor : GfxExecutor {
         return points == 1;
     }
 
-    void LitUniforms(const GfxDrawState &s)
+    void LitUniforms(const GfxDrawState &s, const GfxLightState &ls)
     {
         float u[5][4] = {}, base[4];
         Color(s.ambient, base);
-        const GfxColorValue &ma = s.material.ambient, &md = s.material.diffuse;
+        const GfxColorValue &ma = ls.material.ambient, &md = ls.material.diffuse;
         for (int i = 0; i < 8; i++) {
-            const GfxLight &l = s.lights[i];
-            if (!s.lightEnabled[i])
+            const GfxLight &l = ls.lights[i];
+            if (!ls.lightEnabled[i])
                 continue;
             if (l.type == GFX_LIGHT_DIRECTIONAL) {
                 for (int c = 0; c < 3; c++)
@@ -1390,7 +1390,7 @@ struct Executor : GfxExecutor {
     }
 
     // Whether a point or spot light reaches the box lo..hi (model space).
-    static bool NearPointLight(const GfxDrawState &s, const float lo[3], const float hi[3])
+    static bool NearPointLight(const GfxDrawState &s, const GfxLightState &ls, const float lo[3], const float hi[3])
     {
         const GfxMatrix &m = s.world;
         const float c[3] = { (lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f };
@@ -1404,8 +1404,8 @@ struct Executor : GfxExecutor {
         const float dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
         const float radius = 0.5f * sqrtf(dx * dx + dy * dy + dz * dz) * scale;
         for (int i = 0; i < 8; i++) {
-            const GfxLight &l = s.lights[i];
-            if (!s.lightEnabled[i] || l.type == GFX_LIGHT_DIRECTIONAL)
+            const GfxLight &l = ls.lights[i];
+            if (!ls.lightEnabled[i] || l.type == GFX_LIGHT_DIRECTIONAL)
                 continue;
             const float px = l.position.x - w[0], py = l.position.y - w[1], pz = l.position.z - w[2], reach = l.range + radius;
             if (px * px + py * py + pz * pz <= reach * reach)
@@ -1527,6 +1527,7 @@ struct Executor : GfxExecutor {
     void Draw(const GfxFrame &frame, const GfxCommand &c)
     {
         const GfxDrawState &s = frame.states[c.state];
+        const GfxLightState &ls = frame.lightStates[s.lightState];
         const bool tl = c.transformed;
         const bool smoothPoint = tl && ScaledPointDraw(frame, c, s);
         const bool changed = &s != lastState || tl != lastTL || smoothPoint != lastSmoothPoint;
@@ -1558,7 +1559,7 @@ struct Executor : GfxExecutor {
         bool hasPointLight = false;
         if (emissive && *mode != 'c') {
             for (int i = 0; i < 8; i++)
-                if (s.lightEnabled[i] && s.lights[i].type != GFX_LIGHT_DIRECTIONAL) {
+                if (ls.lightEnabled[i] && ls.lights[i].type != GFX_LIGHT_DIRECTIONAL) {
                     hasPointLight = true;
                     break;
                 }
@@ -1663,21 +1664,21 @@ struct Executor : GfxExecutor {
                 }
             }
         }
-        const bool full = emissive && (*mode == 'c' || (hasPointLight && NearPointLight(s, lo, hi)));
+        const bool full = emissive && (*mode == 'c' || (hasPointLight && NearPointLight(s, ls, lo, hi)));
         float flat[4];
-        const bool cpu = full || (emissive && FlatEmissive(s, flat));
+        const bool cpu = full || (emissive && FlatEmissive(s, ls, flat));
         if (changed || cpu != cpuLighting || (emissive && !cpu) != pointsOff) {
             cpuLighting = cpu;
             pointsOff = emissive && !cpu;
-            ApplyLighting(s, tl);
+            ApplyLighting(s, ls, tl);
             ApplyMatrices(s, tl, drawViewport);
         }
-        const bool glsl = full && *mode != 'c' && LitShape(s);
+        const bool glsl = full && *mode != 'c' && LitShape(s, ls);
         UseProgram(glsl);
         if (glsl)
-            LitUniforms(s);
+            LitUniforms(s, ls);
         else if (full)
-            LightVertices(s, (const GfxVertex *)base, c.vertexCount, dst);
+            LightVertices(s, ls, (const GfxVertex *)base, c.vertexCount, dst);
         else if (cpu)
             for (uint32_t i = 0; i < c.vertexCount; i++) {
                 uint8_t *col = dst[i].color;

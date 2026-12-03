@@ -17,19 +17,59 @@ namespace {
 
 GfxExecutor *s_executor;
 GfxDrawState s_state;
+GfxLightState s_lightState;
 bool s_stateDirty = true;
+bool s_lightStateDirty = true;
 GfxFrame s_frame;
 GfxReadback s_readback;
 std::vector<GfxTexture *> s_textures;     // every live texture (not face views)
 int s_width = 640, s_height = 480;
 GfxTexture *s_target;
-std::vector<std::pair<GfxDrawState, GfxTexture *>> s_savedStates;
+struct SavedGfxState {
+    GfxDrawState state;
+    GfxLightState light;
+    GfxTexture *target;
+};
+std::vector<SavedGfxState> s_savedStates;
 std::vector<std::pair<int, int>> s_modes;
 uint32_t s_presentedFrames = 1;     // frames presented (vertex buffer ages)
 uint32_t s_record = 1;              // recordings run (presented or flushed)
+uint32_t s_stateGen = 1;
 
 // Frames a vertex buffer stays out of locks before draws refer to it.
 const uint32_t kStaticAfterFrames = 4;
+
+inline uint32_t NextGen()
+{
+    if (++s_stateGen == 0)
+        s_stateGen = 1;
+    return s_stateGen;
+}
+
+inline bool IsIdentity(const GfxMatrix &m)
+{
+    return m._11 == 1.0f && m._12 == 0.0f && m._13 == 0.0f && m._14 == 0.0f &&
+           m._21 == 0.0f && m._22 == 1.0f && m._23 == 0.0f && m._24 == 0.0f &&
+           m._31 == 0.0f && m._32 == 0.0f && m._33 == 1.0f && m._34 == 0.0f &&
+           m._41 == 0.0f && m._42 == 0.0f && m._43 == 0.0f && m._44 == 1.0f;
+}
+
+void TouchAll()
+{
+    const uint32_t g = NextGen();
+    s_state.rasterGen = g;
+    s_state.fogGen = g;
+    s_state.lightGen = g;
+    s_state.viewGen = g;
+    s_state.worldGen = g;
+    s_state.projGen = g;
+    s_state.viewportGen = g;
+    s_state.stageEnvGen[0] = g;
+    s_state.stageEnvGen[1] = g;
+    s_state.stageTexGen[0] = g;
+    s_state.stageTexGen[1] = g;
+    s_stateDirty = true;
+}
 
 GfxMatrix Identity()
 {
@@ -44,8 +84,9 @@ void ResetState()
     s_state = GfxDrawState();
     s_state.world = s_state.view = s_state.projection = Identity();
     s_state.texture[0] = s_state.texture[1] = Identity();
-    memset(s_state.lights, 0, sizeof(s_state.lights));
-    memset(&s_state.material, 0, sizeof(s_state.material));
+    s_state.worldIdentity = true;
+    s_lightState = {};
+    s_lightStateDirty = true;
     s_state.stages[1].colorOp = GFX_TOP_DISABLE;
     s_state.stages[1].alphaOp = GFX_TOP_DISABLE;
     s_state.stages[1].texCoordIndex = 1;
@@ -54,7 +95,7 @@ void ResetState()
     s_state.viewport.height = s_height;
     s_state.viewport.minZ = 0.0f;
     s_state.viewport.maxZ = 1.0f;
-    s_stateDirty = true;
+    TouchAll();
 }
 
 inline void Touch()
@@ -64,6 +105,12 @@ inline void Touch()
 
 uint32_t RecordState()
 {
+    if (s_lightStateDirty || s_frame.lightStates.empty()) {
+        s_frame.lightStates.push_back(s_lightState);
+        s_state.lightState = (uint32_t)s_frame.lightStates.size() - 1;
+        s_lightStateDirty = false;
+        s_stateDirty = true;
+    }
     if (s_stateDirty || s_frame.states.empty()) {
         s_frame.states.push_back(s_state);
         s_stateDirty = false;
@@ -504,7 +551,12 @@ extern "C" void Gfx_Clear(DWORD flags, DWORD color, float z)
 
 extern "C" void Gfx_SetViewport(const GfxViewport *viewport)
 {
+    if (memcmp(&s_state.viewport, viewport, sizeof(GfxViewport)) == 0)
+        return;
     s_state.viewport = *viewport;
+    const uint32_t g = NextGen();
+    s_state.viewportGen = g;
+    s_state.projGen = g;
     Touch();
 }
 
@@ -516,6 +568,9 @@ extern "C" void Gfx_SetVirtualScreen(int width, int height)
         return;
     s_state.screenW = width;
     s_state.screenH = height;
+    const uint32_t g = NextGen();
+    s_state.viewportGen = g;
+    s_state.projGen = g;
     Touch();
 }
 
@@ -531,7 +586,7 @@ extern "C" void Gfx_GetViewport(GfxViewport *viewport)
 
 extern "C" void Gfx_PushState(void)
 {
-    s_savedStates.push_back({s_state, s_target});
+    s_savedStates.push_back({s_state, s_lightState, s_target});
 }
 
 extern "C" void Gfx_PopState(void)
@@ -540,10 +595,12 @@ extern "C" void Gfx_PopState(void)
         return;
     const auto saved = s_savedStates.back();
     s_savedStates.pop_back();
-    s_state = saved.first;
-    Touch();
-    if (s_target != saved.second)
-        Gfx_SetRenderTarget(saved.second);
+    s_state = saved.state;
+    s_lightState = saved.light;
+    s_lightStateDirty = true;
+    TouchAll();
+    if (s_target != saved.target)
+        Gfx_SetRenderTarget(saved.target);
 }
 
 extern "C" void Gfx_SetRenderTarget(GfxTexture *target)
@@ -568,6 +625,8 @@ extern "C" void Gfx_CaptureBackdrop(void)
 
 extern "C" void Gfx_SetDistanceFade(float start, float end)
 {
+    if (s_state.fadeStart == start && s_state.fadeEnd == end)
+        return;
     s_state.fadeStart = start;
     s_state.fadeEnd = end;
     Touch();
@@ -578,11 +637,39 @@ extern "C" void Gfx_SetDistanceFade(float start, float end)
 extern "C" void Gfx_SetTransform(int type, const GfxMatrix *matrix)
 {
     switch (type) {
-    case GFX_TRANSFORM_WORLD: s_state.world = *matrix; break;
-    case GFX_TRANSFORM_VIEW: s_state.view = *matrix; break;
-    case GFX_TRANSFORM_PROJECTION: s_state.projection = *matrix; break;
-    case GFX_TRANSFORM_TEXTURE0: s_state.texture[0] = *matrix; break;
-    case GFX_TRANSFORM_TEXTURE1: s_state.texture[1] = *matrix; break;
+    case GFX_TRANSFORM_WORLD:
+        if (memcmp(&s_state.world, matrix, sizeof(GfxMatrix)) == 0)
+            return;
+        s_state.world = *matrix;
+        s_state.worldIdentity = IsIdentity(*matrix);
+        s_state.worldGen = NextGen();
+        break;
+    case GFX_TRANSFORM_VIEW:
+        if (memcmp(&s_state.view, matrix, sizeof(GfxMatrix)) == 0)
+            return;
+        s_state.view = *matrix;
+        s_state.viewGen = NextGen();
+        break;
+    case GFX_TRANSFORM_PROJECTION:
+        if (memcmp(&s_state.projection, matrix, sizeof(GfxMatrix)) == 0)
+            return;
+        s_state.projection = *matrix;
+        s_state.projGen = NextGen();
+        break;
+    case GFX_TRANSFORM_TEXTURE0:
+        if (memcmp(&s_state.texture[0], matrix, sizeof(GfxMatrix)) == 0)
+            return;
+        s_state.texture[0] = *matrix;
+        s_state.stageEnvGen[0] = NextGen();
+        break;
+    case GFX_TRANSFORM_TEXTURE1:
+        if (memcmp(&s_state.texture[1], matrix, sizeof(GfxMatrix)) == 0)
+            return;
+        s_state.texture[1] = *matrix;
+        s_state.stageEnvGen[1] = NextGen();
+        break;
+    default:
+        return;
     }
     Touch();
 }
@@ -602,7 +689,11 @@ extern "C" void Gfx_GetTransform(int type, GfxMatrix *matrix)
 extern "C" void Gfx_SetLight(int index, const GfxLight *light)
 {
     if (index >= 0 && index < 8) {
-        s_state.lights[index] = *light;
+        if (memcmp(&s_lightState.lights[index], light, sizeof(GfxLight)) == 0)
+            return;
+        s_lightState.lights[index] = *light;
+        s_lightStateDirty = true;
+        s_state.lightGen = NextGen();
         Touch();
     }
 }
@@ -610,98 +701,164 @@ extern "C" void Gfx_SetLight(int index, const GfxLight *light)
 extern "C" void Gfx_GetLight(int index, GfxLight *light)
 {
     if (index >= 0 && index < 8)
-        *light = s_state.lights[index];
+        *light = s_lightState.lights[index];
 }
 
 extern "C" void Gfx_EnableLight(int index, BOOL enable)
 {
     if (index >= 0 && index < 8) {
-        s_state.lightEnabled[index] = enable != 0;
+        bool v = enable != 0;
+        if (s_lightState.lightEnabled[index] == v)
+            return;
+        s_lightState.lightEnabled[index] = v;
+        s_lightStateDirty = true;
+        s_state.lightGen = NextGen();
         Touch();
     }
 }
 
 extern "C" void Gfx_SetMaterial(const GfxMaterial *material)
 {
-    s_state.material = *material;
+    if (memcmp(&s_lightState.material, material, sizeof(GfxMaterial)) == 0)
+        return;
+    s_lightState.material = *material;
+    s_lightStateDirty = true;
+    s_state.lightGen = NextGen();
     Touch();
 }
 
-#define SETTER(name, type, field)       \
-    extern "C" void name(type value)    \
-    {                                   \
-        s_state.field = value;          \
-        Touch();                        \
+#define SETTER(name, type, field, genField) \
+    extern "C" void name(type value)        \
+    {                                       \
+        if (s_state.field == value)         \
+            return;                         \
+        s_state.field = value;              \
+        s_state.genField = NextGen();       \
+        Touch();                            \
     }
 
-SETTER(Gfx_SetAmbient, DWORD, ambient)
-SETTER(Gfx_SetDiffuseMaterialSource, int, diffuseSource)
-SETTER(Gfx_SetSpecularMaterialSource, int, specularSource)
-SETTER(Gfx_SetAmbientMaterialSource, int, ambientSource)
-SETTER(Gfx_SetEmissiveMaterialSource, int, emissiveSource)
-SETTER(Gfx_SetFogColor, DWORD, fogColor)
-SETTER(Gfx_SetFogVertexMode, int, fogVertexMode)
-SETTER(Gfx_SetFogTableMode, int, fogTableMode)
-SETTER(Gfx_SetFogStart, float, fogStart)
-SETTER(Gfx_SetFogEnd, float, fogEnd)
-SETTER(Gfx_SetDepthFunc, int, depthFunc)
-SETTER(Gfx_SetCullMode, int, cull)
-SETTER(Gfx_SetSrcBlend, int, srcBlend)
-SETTER(Gfx_SetDestBlend, int, destBlend)
-SETTER(Gfx_SetAlphaFunc, int, alphaFunc)
-SETTER(Gfx_SetAlphaRef, DWORD, alphaRef)
-SETTER(Gfx_SetTextureFactor, DWORD, textureFactor)
+SETTER(Gfx_SetAmbient, DWORD, ambient, lightGen)
+SETTER(Gfx_SetDiffuseMaterialSource, int, diffuseSource, lightGen)
+SETTER(Gfx_SetSpecularMaterialSource, int, specularSource, lightGen)
+SETTER(Gfx_SetAmbientMaterialSource, int, ambientSource, lightGen)
+SETTER(Gfx_SetEmissiveMaterialSource, int, emissiveSource, lightGen)
+SETTER(Gfx_SetFogColor, DWORD, fogColor, fogGen)
+SETTER(Gfx_SetFogVertexMode, int, fogVertexMode, fogGen)
+SETTER(Gfx_SetFogTableMode, int, fogTableMode, fogGen)
+SETTER(Gfx_SetFogStart, float, fogStart, fogGen)
+SETTER(Gfx_SetFogEnd, float, fogEnd, fogGen)
+SETTER(Gfx_SetDepthFunc, int, depthFunc, rasterGen)
+SETTER(Gfx_SetCullMode, int, cull, rasterGen)
+SETTER(Gfx_SetSrcBlend, int, srcBlend, rasterGen)
+SETTER(Gfx_SetDestBlend, int, destBlend, rasterGen)
+SETTER(Gfx_SetAlphaFunc, int, alphaFunc, rasterGen)
+SETTER(Gfx_SetAlphaRef, DWORD, alphaRef, rasterGen)
 
-#define BOOL_SETTER(name, field)        \
-    extern "C" void name(BOOL value)    \
-    {                                   \
-        s_state.field = value != 0;     \
-        Touch();                        \
+extern "C" void Gfx_SetTextureFactor(DWORD value)
+{
+    if (s_state.textureFactor == value)
+        return;
+    s_state.textureFactor = value;
+    const uint32_t g = NextGen();
+    s_state.stageEnvGen[0] = g;
+    s_state.stageEnvGen[1] = g;
+    Touch();
+}
+
+#define BOOL_SETTER(name, field, genField) \
+    extern "C" void name(BOOL value)       \
+    {                                      \
+        bool v = value != 0;               \
+        if (s_state.field == v)            \
+            return;                        \
+        s_state.field = v;                 \
+        s_state.genField = NextGen();      \
+        Touch();                           \
     }
 
-BOOL_SETTER(Gfx_SetLighting, lighting)
-BOOL_SETTER(Gfx_SetSpecular, specular)
-BOOL_SETTER(Gfx_SetLocalViewer, localViewer)
-BOOL_SETTER(Gfx_SetNormalizeNormals, normalizeNormals)
-BOOL_SETTER(Gfx_SetColorVertex, colorVertex)
-BOOL_SETTER(Gfx_SetFog, fog)
-BOOL_SETTER(Gfx_SetDepthTest, depthTest)
-BOOL_SETTER(Gfx_SetDepthWrite, depthWrite)
-BOOL_SETTER(Gfx_SetAlphaBlend, alphaBlend)
-BOOL_SETTER(Gfx_SetAlphaTest, alphaTest)
+BOOL_SETTER(Gfx_SetLighting, lighting, lightGen)
+BOOL_SETTER(Gfx_SetSpecular, specular, lightGen)
+BOOL_SETTER(Gfx_SetLocalViewer, localViewer, lightGen)
+BOOL_SETTER(Gfx_SetNormalizeNormals, normalizeNormals, lightGen)
+BOOL_SETTER(Gfx_SetColorVertex, colorVertex, lightGen)
+BOOL_SETTER(Gfx_SetFog, fog, fogGen)
+BOOL_SETTER(Gfx_SetDepthTest, depthTest, rasterGen)
+BOOL_SETTER(Gfx_SetDepthWrite, depthWrite, rasterGen)
+BOOL_SETTER(Gfx_SetAlphaBlend, alphaBlend, rasterGen)
+BOOL_SETTER(Gfx_SetAlphaTest, alphaTest, rasterGen)
 
-#define STAGE_SETTER(name, type, field)             \
-    extern "C" void name(int stage, type value)     \
-    {                                               \
-        GfxStageState *s = Stage(stage);            \
-        if (s != NULL) {                            \
-            s->field = value;                       \
-            Touch();                                \
-        }                                           \
+extern "C" void Gfx_SetTexture(int stage, GfxTexture *value)
+{
+    GfxStageState *s = Stage(stage);
+    if (s == NULL || s->texture == value)
+        return;
+    GfxTexture *oldDrawn = Gfx_DrawnTexture(s->texture);
+    GfxTexture *newDrawn = Gfx_DrawnTexture(value);
+    const bool oldCube = oldDrawn != NULL && (oldDrawn->flags & GFX_TEXTURE_CUBE) != 0;
+    const bool newCube = newDrawn != NULL && (newDrawn->flags & GFX_TEXTURE_CUBE) != 0;
+    s->texture = value;
+    const uint32_t g = NextGen();
+    s_state.stageTexGen[stage] = g;
+    if (oldCube != newCube || (oldDrawn == NULL) != (newDrawn == NULL))
+        s_state.stageEnvGen[stage] = g;
+    Touch();
+}
+
+extern "C" void Gfx_SetStageColorOp(int stage, int value)
+{
+    GfxStageState *s = Stage(stage);
+    if (s == NULL || s->colorOp == value)
+        return;
+    s->colorOp = value;
+    const uint32_t g = NextGen();
+    s_state.stageEnvGen[0] = g;
+    s_state.stageEnvGen[1] = g;
+    Touch();
+}
+
+#define STAGE_ENV_SETTER(name, type, field)      \
+    extern "C" void name(int stage, type value)  \
+    {                                            \
+        GfxStageState *s = Stage(stage);         \
+        if (s != NULL && s->field != value) {    \
+            s->field = value;                    \
+            s_state.stageEnvGen[stage] = NextGen(); \
+            Touch();                             \
+        }                                        \
     }
 
-STAGE_SETTER(Gfx_SetTexture, GfxTexture *, texture)
-STAGE_SETTER(Gfx_SetStageColorOp, int, colorOp)
-STAGE_SETTER(Gfx_SetStageColorArg1, int, colorArg1)
-STAGE_SETTER(Gfx_SetStageColorArg2, int, colorArg2)
-STAGE_SETTER(Gfx_SetStageAlphaOp, int, alphaOp)
-STAGE_SETTER(Gfx_SetStageAlphaArg1, int, alphaArg1)
-STAGE_SETTER(Gfx_SetStageAlphaArg2, int, alphaArg2)
-STAGE_SETTER(Gfx_SetStageAddress, int, address)
-STAGE_SETTER(Gfx_SetStageMinFilter, int, minFilter)
-STAGE_SETTER(Gfx_SetStageMagFilter, int, magFilter)
-STAGE_SETTER(Gfx_SetStageMipFilter, int, mipFilter)
-STAGE_SETTER(Gfx_SetStageMaxMipLevel, int, maxMipLevel)
-STAGE_SETTER(Gfx_SetStageTexCoordIndex, DWORD, texCoordIndex)
-STAGE_SETTER(Gfx_SetStageTextureTransform, int, textureTransform)
-STAGE_SETTER(Gfx_SetStageBumpEnvLScale, float, bumpLumScale)
-STAGE_SETTER(Gfx_SetStageBumpEnvLOffset, float, bumpLumOffset)
+#define STAGE_TEX_SETTER(name, type, field)      \
+    extern "C" void name(int stage, type value)  \
+    {                                            \
+        GfxStageState *s = Stage(stage);         \
+        if (s != NULL && s->field != value) {    \
+            s->field = value;                    \
+            s_state.stageTexGen[stage] = NextGen(); \
+            Touch();                             \
+        }                                        \
+    }
+
+STAGE_ENV_SETTER(Gfx_SetStageColorArg1, int, colorArg1)
+STAGE_ENV_SETTER(Gfx_SetStageColorArg2, int, colorArg2)
+STAGE_ENV_SETTER(Gfx_SetStageAlphaOp, int, alphaOp)
+STAGE_ENV_SETTER(Gfx_SetStageAlphaArg1, int, alphaArg1)
+STAGE_ENV_SETTER(Gfx_SetStageAlphaArg2, int, alphaArg2)
+STAGE_TEX_SETTER(Gfx_SetStageAddress, int, address)
+STAGE_TEX_SETTER(Gfx_SetStageMinFilter, int, minFilter)
+STAGE_TEX_SETTER(Gfx_SetStageMagFilter, int, magFilter)
+STAGE_TEX_SETTER(Gfx_SetStageMipFilter, int, mipFilter)
+STAGE_TEX_SETTER(Gfx_SetStageMaxMipLevel, int, maxMipLevel)
+STAGE_ENV_SETTER(Gfx_SetStageTexCoordIndex, DWORD, texCoordIndex)
+STAGE_ENV_SETTER(Gfx_SetStageTextureTransform, int, textureTransform)
+STAGE_ENV_SETTER(Gfx_SetStageBumpEnvLScale, float, bumpLumScale)
+STAGE_ENV_SETTER(Gfx_SetStageBumpEnvLOffset, float, bumpLumOffset)
 
 extern "C" void Gfx_SetStageBumpEnvMat(int stage, int index, float value)
 {
     GfxStageState *s = Stage(stage);
-    if (s != NULL && index >= 0 && index < 4) {
+    if (s != NULL && index >= 0 && index < 4 && s->bumpMat[index] != value) {
         s->bumpMat[index] = value;
+        s_state.stageEnvGen[stage] = NextGen();
         Touch();
     }
 }
@@ -854,11 +1011,18 @@ extern "C" void Gfx_DestroyTexture(GfxTexture *texture)
         if (Root(slot) == texture)
             slot = NULL;
     };
-    for (auto &stage : s_state.stages)
-        detach(stage.texture);
+    for (int i = 0; i < 2; i++) {
+        if (Root(s_state.stages[i].texture) == texture) {
+            s_state.stages[i].texture = NULL;
+            const uint32_t g = NextGen();
+            s_state.stageTexGen[i] = g;
+            s_state.stageEnvGen[i] = g;
+            Touch();
+        }
+    }
     for (auto &saved : s_savedStates) {
-        detach(saved.second);
-        for (auto &stage : saved.first.stages)
+        detach(saved.target);
+        for (auto &stage : saved.state.stages)
             detach(stage.texture);
     }
     detach(s_target);
@@ -899,6 +1063,12 @@ extern "C" void Gfx_SetTextureReplacement(GfxTexture *texture, GfxTexture *repla
     Flush();
     Gfx_DestroyTexture(texture->replacement);
     texture->replacement = replacement;
+    const uint32_t g = NextGen();
+    s_state.stageTexGen[0] = g;
+    s_state.stageTexGen[1] = g;
+    s_state.stageEnvGen[0] = g;
+    s_state.stageEnvGen[1] = g;
+    Touch();
 }
 
 extern "C" int Gfx_GetDistanceFieldScale(GfxTexture *texture)

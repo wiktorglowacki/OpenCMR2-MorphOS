@@ -68,12 +68,17 @@ struct GfxStageState {
     GfxTexture *texture = nullptr;
 };
 
-// Everything a draw depends on, copied into each recorded draw.
-struct GfxDrawState {
-    GfxMatrix world, view, projection, texture[2];
+// Rarely-changing lighting and material state, stored once per change in GfxFrame.
+struct GfxLightState {
     GfxLight lights[8];
     bool lightEnabled[8] = {};
     GfxMaterial material;
+};
+
+// Everything a draw depends on, copied into each recorded draw.
+struct GfxDrawState {
+    GfxMatrix world, view, projection, texture[2];
+    uint32_t lightState = 0;        // index into GfxFrame::lightStates
     bool lighting = true;
     DWORD ambient = 0;
     bool specular = false;
@@ -99,6 +104,16 @@ struct GfxDrawState {
     GfxStageState stages[2];
     GfxViewport viewport;
     int screenW = 0, screenH = 0;   // Gfx_SetVirtualScreen (0: the back buffer's size)
+    bool worldIdentity = true;
+    uint32_t rasterGen = 1;
+    uint32_t fogGen = 1;
+    uint32_t lightGen = 1;
+    uint32_t viewGen = 1;
+    uint32_t worldGen = 1;
+    uint32_t projGen = 1;
+    uint32_t viewportGen = 1;
+    uint32_t stageEnvGen[2] = { 1, 1 };
+    uint32_t stageTexGen[2] = { 1, 1 };
 };
 
 enum GfxCommandType {
@@ -134,6 +149,7 @@ struct GfxFrame {
     std::vector<uint8_t> vertices;
     std::vector<uint16_t> indices;
     std::vector<GfxDrawState> states;
+    std::vector<GfxLightState> lightStates;
     std::vector<GfxCommand> commands;
     std::vector<GfxVertexBuffer *> buffers;     // drawn from, each once
     void Reset()
@@ -141,6 +157,7 @@ struct GfxFrame {
         vertices.clear();
         indices.clear();
         states.clear();
+        lightStates.clear();
         commands.clear();
         buffers.clear();
     }

@@ -729,7 +729,7 @@ struct Executor : GfxExecutor {
     // ---- uniforms ----
 
     // Whether two states give the same VertexUniforms (FillVertexUniforms).
-    static bool SameVertexUniforms(const GfxDrawState &a, const GfxDrawState &b)
+    static bool SameVertexUniforms(const GfxFrame &frame, const GfxDrawState &a, const GfxDrawState &b)
     {
         for (int i = 0; i < 2; i++)
             if (a.stages[i].texCoordIndex != b.stages[i].texCoordIndex ||
@@ -745,9 +745,8 @@ struct Executor : GfxExecutor {
                memcmp(&a.world, &b.world, sizeof(a.world)) == 0 && memcmp(&a.view, &b.view, sizeof(a.view)) == 0 &&
                memcmp(&a.projection, &b.projection, sizeof(a.projection)) == 0 &&
                memcmp(a.texture, b.texture, sizeof(a.texture)) == 0 &&
-               memcmp(&a.material, &b.material, sizeof(a.material)) == 0 &&
-               memcmp(a.lightEnabled, b.lightEnabled, sizeof(a.lightEnabled)) == 0 &&
-               memcmp(a.lights, b.lights, sizeof(a.lights)) == 0;
+               (a.lightState == b.lightState ||
+                memcmp(&frame.lightStates[a.lightState], &frame.lightStates[b.lightState], sizeof(GfxLightState)) == 0);
     }
 
     // A rectangle of the screen the game draws in (Gfx_SetVirtualScreen) in
@@ -770,22 +769,22 @@ struct Executor : GfxExecutor {
         return r;
     }
 
-    void FillVertexUniforms(const GfxCommand &cmd, const GfxDrawState &s, int targetW, int targetH,
-                            const GfxViewport &viewport, bool scaled, VertexUniforms &u)
+    void FillVertexUniforms(const GfxCommand &cmd, const GfxDrawState &s, const GfxLightState &ls, int targetW,
+                            int targetH, const GfxViewport &viewport, bool scaled, VertexUniforms &u)
     {
         memset(&u, 0, sizeof(u));
         Multiply(s.world, s.view, u.worldView);
         memcpy(u.projection, &s.projection, sizeof(u.projection));
         memcpy(u.textureMatrix[0], &s.texture[0], 64);
         memcpy(u.textureMatrix[1], &s.texture[1], 64);
-        Copy4(s.material.diffuse, u.materialDiffuse);
-        Copy4(s.material.ambient, u.materialAmbient);
-        Copy4(s.material.specular, u.materialSpecular);
-        Copy4(s.material.emissive, u.materialEmissive);
+        Copy4(ls.material.diffuse, u.materialDiffuse);
+        Copy4(ls.material.ambient, u.materialAmbient);
+        Copy4(ls.material.specular, u.materialSpecular);
+        Copy4(ls.material.emissive, u.materialEmissive);
         Color(s.ambient, u.globalAmbient);
-        u.globalAmbient[3] = s.material.power;
+        u.globalAmbient[3] = ls.material.power;
         for (int i = 0; i < 8; i++) {
-            const GfxLight &l = s.lights[i];
+            const GfxLight &l = ls.lights[i];
             LightUniform &lu = u.lights[i];
             Copy4(l.diffuse, lu.diffuse);
             Copy4(l.specular, lu.specular);
@@ -800,7 +799,7 @@ struct Executor : GfxExecutor {
             lu.attenuation[3] = l.falloff;
             lu.spot[0] = cosf(l.theta * 0.5f);
             lu.spot[1] = cosf(l.phi * 0.5f);
-            lu.spot[2] = s.lightEnabled[i] ? 1.0f : 0.0f;
+            lu.spot[2] = ls.lightEnabled[i] ? 1.0f : 0.0f;
         }
         u.lightFlags[0] = s.lighting;
         u.lightFlags[1] = s.colorVertex;
@@ -1217,9 +1216,9 @@ struct Executor : GfxExecutor {
             SetViewport(pass, bound, vp, scissor);
             if (vertexUniformState == NULL || vertexUniformW != targetW || vertexUniformH != targetH ||
                 vertexUniformScaled != scaled ||
-                (vertexUniformState != &s && !SameVertexUniforms(*vertexUniformState, s))) {
+                (vertexUniformState != &s && !SameVertexUniforms(frame, *vertexUniformState, s))) {
                 VertexUniforms vu;
-                FillVertexUniforms(c, s, targetW, targetH, viewport, scaled, vu);
+                FillVertexUniforms(c, s, frame.lightStates[s.lightState], targetW, targetH, viewport, scaled, vu);
                 SDL_PushGPUVertexUniformData(cmd, 0, &vu, sizeof(vu));
                 vertexUniformState = &s;
                 vertexUniformW = targetW;
