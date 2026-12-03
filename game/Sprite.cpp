@@ -887,29 +887,30 @@ void Quad2D_QueueFixedTriangle(int, Quad2DInputVertex *pA,
     p->pTexture = pTexture;
     p->flags = (unsigned int)pDest;
 
-    p->verts.v[0].x = (float)(X87S_MUL(pA->x, CGraphics::m_oneOver65536));
-    p->verts.v[0].y = (float)(X87S_MUL(pA->y, CGraphics::m_oneOver65536));
-    p->verts.v[0].z = (float)(X87S_MUL(pA->z, CGraphics::m_oneOver65536));
-    p->verts.v[0].u = (float)(X87S_MUL(pA->u, CGraphics::m_oneOver65536));
-    p->verts.v[0].v = (float)(X87S_MUL(pA->v, CGraphics::m_oneOver65536));
+    // m_oneOver65536 is exact 2^-16, so double multiplication is exact before rounding to float.
+    p->verts.v[0].x = (float)((double)pA->x * CGraphics::m_oneOver65536);
+    p->verts.v[0].y = (float)((double)pA->y * CGraphics::m_oneOver65536);
+    p->verts.v[0].z = (float)((double)pA->z * CGraphics::m_oneOver65536);
+    p->verts.v[0].u = (float)((double)pA->u * CGraphics::m_oneOver65536);
+    p->verts.v[0].v = (float)((double)pA->v * CGraphics::m_oneOver65536);
     p->verts.v[0].colour = GFX_RGBA(pA->colour[0], pA->colour[1],
                                       pA->colour[2], pA->colour[3]);
     p->verts.v[0].specular = 0xff000000;
 
-    p->verts.v[1].x = (float)(X87S_MUL(pB->x, CGraphics::m_oneOver65536));
-    p->verts.v[1].y = (float)(X87S_MUL(pB->y, CGraphics::m_oneOver65536));
-    p->verts.v[1].z = (float)(X87S_MUL(pB->z, CGraphics::m_oneOver65536));
-    p->verts.v[1].u = (float)(X87S_MUL(pB->u, CGraphics::m_oneOver65536));
-    p->verts.v[1].v = (float)(X87S_MUL(pB->v, CGraphics::m_oneOver65536));
+    p->verts.v[1].x = (float)((double)pB->x * CGraphics::m_oneOver65536);
+    p->verts.v[1].y = (float)((double)pB->y * CGraphics::m_oneOver65536);
+    p->verts.v[1].z = (float)((double)pB->z * CGraphics::m_oneOver65536);
+    p->verts.v[1].u = (float)((double)pB->u * CGraphics::m_oneOver65536);
+    p->verts.v[1].v = (float)((double)pB->v * CGraphics::m_oneOver65536);
     p->verts.v[1].colour = GFX_RGBA(pB->colour[0], pB->colour[1],
                                       pB->colour[2], pB->colour[3]);
     p->verts.v[1].specular = 0xff000000;
 
-    p->verts.v[2].x = (float)(X87S_MUL(pC->x, CGraphics::m_oneOver65536));
-    p->verts.v[2].y = (float)(X87S_MUL(pC->y, CGraphics::m_oneOver65536));
-    p->verts.v[2].z = (float)(X87S_MUL(pC->z, CGraphics::m_oneOver65536));
-    p->verts.v[2].u = (float)(X87S_MUL(pC->u, CGraphics::m_oneOver65536));
-    p->verts.v[2].v = (float)(X87S_MUL(pC->v, CGraphics::m_oneOver65536));
+    p->verts.v[2].x = (float)((double)pC->x * CGraphics::m_oneOver65536);
+    p->verts.v[2].y = (float)((double)pC->y * CGraphics::m_oneOver65536);
+    p->verts.v[2].z = (float)((double)pC->z * CGraphics::m_oneOver65536);
+    p->verts.v[2].u = (float)((double)pC->u * CGraphics::m_oneOver65536);
+    p->verts.v[2].v = (float)((double)pC->v * CGraphics::m_oneOver65536);
     p->verts.v[2].colour = GFX_RGBA(pC->colour[0], pC->colour[1],
                                       pC->colour[2], pC->colour[3]);
     p->verts.v[2].specular = 0xff000000;
