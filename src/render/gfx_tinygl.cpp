@@ -171,7 +171,7 @@ void Combine(bool alpha, int op, int arg1, int arg2)
 
 GfxViewport ToTarget(const GfxViewport &v, int screenW, int screenH, bool backBuffer, int targetW, int targetH)
 {
-    if (!backBuffer || screenW <= 0 || screenH <= 0)
+    if (!backBuffer || screenW <= 0 || screenH <= 0 || (screenW == targetW && screenH == targetH))
         return v;
     float kx = (float)targetW / screenW, ky = (float)targetH / screenH;
     int x0 = std::clamp((int)lroundf(v.x * kx), 0, targetW);
@@ -250,7 +250,10 @@ struct Executor : GfxExecutor {
     SDL_Window *window = nullptr;
     SDL_GLContext context = nullptr;
     int backW = 0, backH = 0;
+    int backX = 0, backY = 0;
+    int winW = 0, winH = 0;
     int capW = 0, capH = 0;
+    bool directPresent = false;
     GLuint white = 0, present = 0, saved = 0, fogRamp = 0;
     int savedW = 0, savedH = 0, savedUsedW = 0, savedUsedH = 0;
     bool smooth = true, hasFogCoord = false, hasSecondaryColor = false, fogUnit2 = false;
@@ -423,22 +426,26 @@ struct Executor : GfxExecutor {
             return false;
         capW = width;
         capH = height;
-        if (width != backW || height != backH) {
+        if (directPresent || backX != 0 || backY != 0 || width != backW || height != backH) {
             glDeleteTextures(1, &present);
             present = 0;
+            directPresent = false;
+            backX = 0;
+            backY = 0;
             backW = width;
             backH = height;
         }
         // Size a hidden window before showing (MorphOS SDL3 cannot grow an open window),
         // but show before entering fullscreen so TinyGL never transitions a hidden fullscreen window.
         if (!fullscreen) {
-            SetFullscreen(false);
+            Gfx_SetWindowMode(window, false, capW, capH);
             SDL_ShowWindow(window);
         } else {
             SDL_ShowWindow(window);
-            SetFullscreen(true);
+            Gfx_SetWindowMode(window, true, capW, capH);
         }
         SDL_SyncWindow(window);
+        Invalidate();
         AdoptWindowSize();
         if (target == NULL) {
             targetW = backW;
@@ -447,30 +454,69 @@ struct Executor : GfxExecutor {
         return true;
     }
 
-    // The back buffer is this window's drawable, so it has to be what the
-    // window actually is: reading or copying past the end of a larger one
-    // paints a single colour. Never larger than the requested size, either.
-    void AdoptWindowSize()
+    // Keep the back buffer within the window drawable. On drawables larger than
+    // 2048 pixels in either dimension TinyGL's glCopyTexSubImage2D overflows
+    // TX_FORMAT0's 11-bit size fields and samples the top rows, so render
+    // directly into the presentation rectangle instead of copying.
+    void AdoptWindowSize(bool stretch = false)
     {
         int sw = 0, sh = 0;
         if (!SDL_GetWindowSizeInPixels(window, &sw, &sh) || sw <= 0 || sh <= 0)
             return;
-        if (sw > capW)
-            sw = capW > 0 ? capW : sw;
-        if (sh > capH)
-            sh = capH > 0 ? capH : sh;
-        if (sw != backW || sh != backH) {
-            Sys_Log("gfx: %dx%d asked, the window took %dx%d", capW, capH, sw, sh);
+        if (sw != winW || sh != winH) {
+            winW = sw;
+            winH = sh;
+            Invalidate();
+        }
+        if ((sw > 2048 || sh > 2048) && capW > 0 && capH > 0) {
+            PresentationRect rect = GetPresentationRect(capW, capH, sw, sh, stretch);
+            int nx = rect.x;
+            int ny = sh - rect.y - rect.height;
+            if (!directPresent || nx != backX || ny != backY || rect.width != backW || rect.height != backH) {
+                glDeleteTextures(1, &present);
+                present = 0;
+                directPresent = true;
+                backX = nx;
+                backY = ny;
+                backW = rect.width;
+                backH = rect.height;
+                Invalidate();
+            }
+            if (target == NULL) {
+                targetW = backW;
+                targetH = backH;
+            }
+            return;
+        }
+        int bw = sw, bh = sh;
+        if (capW > 0 && bw > capW)
+            bw = capW;
+        if (capH > 0 && bh > capH)
+            bh = capH;
+        if (directPresent || backX != 0 || backY != 0 || bw != backW || bh != backH) {
+            if (bw != capW || bh != capH)
+                Sys_Log("gfx: %dx%d asked, the window took %dx%d", capW, capH, bw, bh);
             glDeleteTextures(1, &present);
             present = 0;
-            backW = sw;
-            backH = sh;
+            directPresent = false;
+            backX = 0;
+            backY = 0;
+            backW = bw;
+            backH = bh;
+            Invalidate();
+        }
+        if (target == NULL) {
+            targetW = backW;
+            targetH = backH;
         }
     }
 
     void SetFullscreen(bool fullscreen) override
     {
-        Gfx_SetWindowMode(window, fullscreen, backW, backH);
+        Gfx_SetWindowMode(window, fullscreen, capW > 0 ? capW : backW, capH > 0 ? capH : backH);
+        // MorphOS SDL3 recreates the TinyGL bitmap on fullscreen switches and resets GL viewport/scissor.
+        Invalidate();
+        AdoptWindowSize();
     }
 
     // ---- textures ----
@@ -656,23 +702,25 @@ struct Executor : GfxExecutor {
     {
         if (t == target)
             return;
+        const bool wideDrawable = winW > 2048 || winH > 2048;
         glDisable(GL_SCISSOR_TEST);
         if (target != NULL) {
             GfxTexture *root = target->cube != NULL ? target->cube : target;
             bool cube = (root->flags & GFX_TEXTURE_CUBE) != 0;
             BindUnit0(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, Ensure(root)->id);
-            if (cube) {
-                // TinyGL cannot copy into a cube face (GL_INVALID_VALUE).
+            if (cube || wideDrawable) {
+                // TinyGL cannot copy into a cube face (GL_INVALID_VALUE) or from drawables larger than 2048 px.
                 pixels.resize((size_t)root->width * root->height * 4);
                 glReadPixels(0, 0, root->width, root->height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-                glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + target->face, 0, 0, 0, root->width, root->height, GL_RGBA,
-                                GL_UNSIGNED_BYTE, pixels.data());
+                glTexSubImage2D(cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + target->face : GL_TEXTURE_2D, 0, 0, 0,
+                                root->width, root->height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
             } else {
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, root->width, root->height);
             }
         } else {
             GfxTexture *next = t->cube != NULL ? t->cube : t;
-            int w = std::min(next->width, backW), h = std::min(next->height, backH);
+            int limW = winW > 0 ? winW : backW, limH = winH > 0 ? winH : backH;
+            int w = std::min(next->width, limW), h = std::min(next->height, limH);
             if (w > savedW || h > savedH) {
                 glDeleteTextures(1, &saved);
                 savedW = Pow2(std::max(w, savedW));
@@ -680,7 +728,13 @@ struct Executor : GfxExecutor {
                 saved = Texture2D(savedW, savedH, NULL);
             }
             BindUnit0(GL_TEXTURE_2D, saved);
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+            if (wideDrawable) {
+                pixels.resize((size_t)w * h * 4);
+                glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            } else {
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+            }
             savedUsedW = w;
             savedUsedH = h;
         }
@@ -727,17 +781,21 @@ struct Executor : GfxExecutor {
         }
         if (mask == 0)
             return;
-        GfxViewport v = ToTarget(c.clearViewport, c.clearScreenW, c.clearScreenH, target == NULL, targetW, targetH);
-        // Disable scissor only on full back-buffer clears; render targets share the back buffer corner.
-        if (target == NULL && v.x == 0 && v.y == 0 && (int)v.width == targetW && (int)v.height == targetH) {
+        int effW = c.clearScreenW > 0 ? c.clearScreenW : (directPresent ? capW : 0);
+        int effH = c.clearScreenH > 0 ? c.clearScreenH : (directPresent ? capH : 0);
+        GfxViewport v = ToTarget(c.clearViewport, effW, effH, target == NULL, targetW, targetH);
+        // Disable scissor only when clearing the entire window drawable.
+        if (target == NULL && backX == 0 && backY == 0 && targetW == winW && targetH == winH &&
+            v.x == 0 && v.y == 0 && (int)v.width == targetW && (int)v.height == targetH) {
             glDisable(GL_SCISSOR_TEST);
             glClear(mask);
             glEnable(GL_SCISSOR_TEST);
         } else {
-            GLint sy = Y(v);
-            if (cache.view.scissor[0] != (GLint)v.x || cache.view.scissor[1] != sy ||
+            GLint sx = (target == NULL ? backX : 0) + (GLint)v.x;
+            GLint sy = (target == NULL ? backY : 0) + Y(v);
+            if (cache.view.scissor[0] != sx || cache.view.scissor[1] != sy ||
                 cache.view.scissor[2] != (GLint)v.width || cache.view.scissor[3] != (GLint)v.height) {
-                glScissor(v.x, sy, v.width, v.height);
+                glScissor(sx, sy, v.width, v.height);
                 cache.view.scissor[0] = -1;
                 lastState = nullptr;
             }
@@ -749,9 +807,9 @@ struct Executor : GfxExecutor {
 
     // ---- draw state ----
 
-    void SetViewport(GLint x, GLint y, GLint w, GLint h, float minZ, float maxZ, const GfxViewport &clip)
+    void SetViewport(GLint x, GLint y, GLint w, GLint h, float minZ, float maxZ, const GfxViewport &clip, GLint ox, GLint oy)
     {
-        ViewKey k = { { x, y, w, h }, { (GLint)clip.x, Y(clip), (GLint)clip.width, (GLint)clip.height }, minZ, maxZ };
+        ViewKey k = { { x, y, w, h }, { ox + (GLint)clip.x, oy + Y(clip), (GLint)clip.width, (GLint)clip.height }, minZ, maxZ };
         if (!Changed(cache.view, k))
             return;
         glViewport(x, y, w, h);
@@ -969,9 +1027,10 @@ struct Executor : GfxExecutor {
         pk.tl = tl;
         pk.flip = flip;
         if (tl) {
-            bool scaled = target == NULL && s.screenW > 0 && s.screenH > 0;
-            pk.w = (float)(scaled ? s.screenW : targetW);
-            pk.h = (float)(scaled ? s.screenH : targetH);
+            int lw = target == NULL ? (s.screenW > 0 ? s.screenW : (directPresent && capW > 0 ? capW : targetW)) : targetW;
+            int lh = target == NULL ? (s.screenH > 0 ? s.screenH : (directPresent && capH > 0 ? capH : targetH)) : targetH;
+            pk.w = (float)lw;
+            pk.h = (float)lh;
         } else {
             pk.w = (float)viewport.width;
             pk.h = (float)viewport.height;
@@ -1398,11 +1457,15 @@ struct Executor : GfxExecutor {
         const bool tl = c.transformed;
         const bool changed = &s != lastState || tl != lastTL;
         if (changed) {
-            GfxViewport v = ToTarget(s.viewport, s.screenW, s.screenH, target == NULL, targetW, targetH);
+            int effW = s.screenW > 0 ? s.screenW : (directPresent ? capW : 0);
+            int effH = s.screenH > 0 ? s.screenH : (directPresent ? capH : 0);
+            GfxViewport v = ToTarget(s.viewport, effW, effH, target == NULL, targetW, targetH);
+            GLint ox = target == NULL ? backX : 0;
+            GLint oy = target == NULL ? backY : 0;
             if (tl)
-                SetViewport(0, 0, targetW, targetH, 0.0f, 1.0f, v);
+                SetViewport(ox, oy, targetW, targetH, 0.0f, 1.0f, v, ox, oy);
             else
-                SetViewport(v.x, Y(v), v.width, v.height, v.minZ, v.maxZ, v);
+                SetViewport(ox + v.x, oy + Y(v), v.width, v.height, v.minZ, v.maxZ, v, ox, oy);
             ApplyRaster(s);
             ApplyFog(s, tl);
             ApplyStages(s, tl);
@@ -1578,6 +1641,7 @@ struct Executor : GfxExecutor {
     {
         if (context == nullptr)
             return;
+        AdoptWindowSize(stretch);
         lastState = nullptr;
         for (const GfxCommand &c : frame.commands) {
             if (c.type == GFX_CMD_TARGET)
@@ -1596,8 +1660,32 @@ struct Executor : GfxExecutor {
     // A rectangle of the back buffer, Direct3D's rows (top first), 0xAARRGGBB.
     void ReadBack(int x, int y, int w, int h, std::vector<uint32_t> &out)
     {
+        if (w <= 0 || h <= 0 || backW <= 0 || backH <= 0) {
+            out.clear();
+            return;
+        }
+        if (directPresent && capW > 0 && capH > 0 && (backW != capW || backH != capH)) {
+            int rx0 = std::clamp(x * backW / capW, 0, backW - 1);
+            int ry0 = std::clamp(y * backH / capH, 0, backH - 1);
+            int rx1 = std::min(backW, std::max(rx0 + 1, (x + w) * backW / capW));
+            int ry1 = std::min(backH, std::max(ry0 + 1, (y + h) * backH / capH));
+            int rw = rx1 - rx0, rh = ry1 - ry0;
+            pixels.resize((size_t)rw * rh * 4);
+            glReadPixels(backX + rx0, backY + backH - ry0 - rh, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            out.resize((size_t)w * h);
+            for (int row = 0; row < h; row++) {
+                int srow = rh - 1 - (row * rh / h);
+                const uint8_t *src = &pixels[(size_t)srow * rw * 4];
+                uint32_t *dst = &out[(size_t)row * w];
+                for (int col = 0; col < w; col++) {
+                    const uint8_t *p = src + (size_t)(col * rw / w) * 4;
+                    dst[col] = (uint32_t)p[3] << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+                }
+            }
+            return;
+        }
         pixels.resize((size_t)w * h * 4);
-        glReadPixels(x, backH - y - h, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glReadPixels(backX + x, backY + backH - y - h, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         out.resize((size_t)w * h);
         for (int row = 0; row < h; row++)
             ToWords(&pixels[(size_t)(h - 1 - row) * w * 4], &out[(size_t)row * w], w);
@@ -1605,32 +1693,26 @@ struct Executor : GfxExecutor {
 
     void Present(GfxReadback &readback, bool vsync, bool stretch)
     {
-        // The window manager may have changed the size since the last frame
-        // (fullscreen toggle, a resize, the initial grant): keep the back
-        // buffer at what the window became, in both directions.
-        AdoptWindowSize();
-        if (target == NULL) {
-            targetW = backW;
-            targetH = backH;
-        }
-        int sw = 0, sh = 0;
-        SDL_GetWindowSizeInPixels(window, &sw, &sh);
-        if (readback.requested && readback.width > 0 && readback.height > 0) {
-            int x = std::max(0, std::min(readback.x, backW - 1));
-            int y = std::max(0, std::min(readback.y, backH - 1));
-            int w = std::min(readback.width, backW - x), h = std::min(readback.height, backH - y);
+        int sw = winW, sh = winH;
+        int logW = directPresent && capW > 0 ? capW : backW;
+        int logH = directPresent && capH > 0 ? capH : backH;
+        if (readback.requested && readback.width > 0 && readback.height > 0 && logW > 0 && logH > 0 &&
+            backW > 0 && backH > 0) {
+            int x = std::max(0, std::min(readback.x, logW - 1));
+            int y = std::max(0, std::min(readback.y, logH - 1));
+            int w = std::min(readback.width, logW - x), h = std::min(readback.height, logH - y);
             ReadBack(x, y, w, h, readback.pixels);
             readback.readyWidth = w;
             readback.readyHeight = h;
             readback.ready = true;
             readback.requested = false;
         }
-        if (Gfx_FrameHashWanted()) {
+        if (Gfx_FrameHashWanted() && logW > 0 && logH > 0 && backW > 0 && backH > 0) {
             std::vector<uint32_t> frame;
-            ReadBack(0, 0, backW, backH, frame);
-            Gfx_HashFrame((const uint8_t *)frame.data(), backW, backH);
+            ReadBack(0, 0, logW, logH, frame);
+            Gfx_HashFrame((const uint8_t *)frame.data(), logW, logH);
         }
-        if (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) {
+        if ((SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) || sw <= 0 || sh <= 0) {
             SDL_Delay(16);
             return;
         }
@@ -1644,18 +1726,42 @@ struct Executor : GfxExecutor {
             shownW = sw;
             shownH = sh;
         }
-        PresentationRect rect = GetPresentationRect(backW, backH, sw, sh, stretch);
-        if (sw != backW || sh != backH || rect.width != backW || rect.height != backH) {
-            if (present == 0)
-                present = Texture2D(Pow2(backW), Pow2(backH), NULL);
-            BindUnit0(GL_TEXTURE_2D, present);
-            glDisable(GL_SCISSOR_TEST);
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, backW, backH);
-            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-            glEnable(GL_SCISSOR_TEST);
-            Blit(present, Pow2(backW), Pow2(backH), backW, backH, rect.x, sh - rect.y - rect.height, rect.width,
-                 rect.height, smooth);
+        if (directPresent) {
+            if (backX > 0 || backY > 0 || backW < sw || backH < sh) {
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                if (backX > 0) {
+                    glScissor(0, 0, backX, sh);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
+                if (backX + backW < sw) {
+                    glScissor(backX + backW, 0, sw - (backX + backW), sh);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
+                if (backY > 0) {
+                    glScissor(0, 0, sw, backY);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
+                if (backY + backH < sh) {
+                    glScissor(0, backY + backH, sw, sh - (backY + backH));
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
+                cache.view.scissor[0] = -1;
+                lastState = nullptr;
+            }
+        } else {
+            PresentationRect rect = GetPresentationRect(backW, backH, sw, sh, stretch);
+            if (sw != backW || sh != backH || rect.width != backW || rect.height != backH) {
+                if (present == 0)
+                    present = Texture2D(Pow2(backW), Pow2(backH), NULL);
+                BindUnit0(GL_TEXTURE_2D, present);
+                glDisable(GL_SCISSOR_TEST);
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, backW, backH);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glEnable(GL_SCISSOR_TEST);
+                Blit(present, Pow2(backW), Pow2(backH), backW, backH, rect.x, sh - rect.y - rect.height, rect.width,
+                     rect.height, smooth);
+            }
         }
         SDL_GL_SwapWindow(window);
     }
