@@ -1,0 +1,46 @@
+Short:        Colin McRae Rally 2.0 engine (OpenCMR2)
+Author:       Pablo Caño and contributors (OpenCMR2), MorphOS port by Vic Tor
+Uploader:     Vic Tor <wiktor@excc.co>
+Type:         game/race
+Version:      1.7.0
+Architecture: ppc-morphos >= 3.20
+Requires:     tinygl.library, sdl3.library 3.4 (SDL3 Libraries), the original
+              Colin McRae Rally 2.0 PC CD
+Distribution: Aminet, MorphOS-Storage
+License:      GPL-3.0
+
+OpenCMR2 is a native port of Colin McRae Rally 2.0 (Codemasters, 2000),
+built on the CMR2Decomp decompilation: the original game code, with
+DirectX, DirectSound, DirectInput and Bink replaced by SDL3 and its own
+code. This is its MorphOS build: big-endian PowerPC, with a renderer for
+TinyGL.
+
+No game data is included. You need the original PC game on CD: copy its
+folders Game, FrontEnd, Sounds, CountrySpecific and SetupRep (about 600 MB)
+into OpenCMR2/Data and set your edition (sku and language) in
+opencmr2.ini. README-MorphOS.txt in the archive has the details.
+
+What works
+- the championship (all 8 rallies, 68 stages), single rallies and stages,
+  arcade, time trial and the Rally Challenge, replays, saved games and the
+  options; rain, snow, fog and night
+- physics identical, tick for tick, to the x86-64 Linux build (20 recorded
+  runs compared)
+- the menus, movies, stages, cars and HUD as with the OpenGL renderer on
+  Linux; music, movie sound, engines and co-driver calls
+- keyboard and gamepads (SDL3), window or fullscreen (Alt+Enter)
+- opencmr2 --demo SECONDS: the attract demo at once, in a loop
+
+Earlier measurements: a Finland stage (vsync off) at ~89 fps at 1280x720 on AmigaOne X5000
+(e5500 + Radeon X1950 Pro, fullscreen verified at 2560x1440) and ~95 fps
+fullscreen at 2056x1329 on QEMU's emulated G4 with a Radeon 9700.
+
+TinyGL fades distant scenery into the backdrop. Network play, exponential fog
+and bump mapping are unavailable.
+
+The complete source (GPL-3.0) is in the archive, OpenCMR2-src.tar.gz.
+OpenCMR2: https://github.com/pablocpas/OpenCMR2
+
+OpenCMR2 is an unofficial project, not affiliated with or endorsed by
+Codemasters or Electronic Arts. Colin McRae Rally 2.0 is a trademark of its
+owners.
