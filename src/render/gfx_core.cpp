@@ -376,6 +376,9 @@ extern "C" void Gfx_SetFullscreen(BOOL fullscreen)
 
 extern "C" void Gfx_Shutdown(void)
 {
+    s_frame.Reset();
+    s_savedStates.clear();
+    s_target = NULL;
     while (!s_textures.empty())
         Gfx_DestroyTexture(s_textures.back());
     delete s_executor;
@@ -815,10 +818,24 @@ extern "C" void Gfx_DestroyTexture(GfxTexture *texture)
 {
     if (texture == NULL || texture->cube != NULL)
         return;     // face views go with their cube
-    for (int i = 0; i < 2; i++)
-        if (Root(s_state.stages[i].texture) == texture)
-            s_state.stages[i].texture = NULL;
-    // Draws recorded this frame may still use it: flush them first.
+    auto detach = [texture](GfxTexture *&slot) {
+        if (Root(slot) == texture)
+            slot = NULL;
+    };
+    for (auto &stage : s_state.stages)
+        detach(stage.texture);
+    for (auto &saved : s_savedStates) {
+        detach(saved.second);
+        for (auto &stage : saved.first.stages)
+            detach(stage.texture);
+    }
+    detach(s_target);
+    // Flush before deleting a texture used as a destination or sampled by a draw.
+    for (const auto &cmd : s_frame.commands)
+        if (cmd.type == GFX_CMD_TARGET && Root(cmd.target) == texture) {
+            Flush();
+            goto flushed;
+        }
     for (const GfxDrawState &state : s_frame.states)
         for (const GfxStageState &stage : state.stages)
             if (Root(stage.texture) == texture ||
