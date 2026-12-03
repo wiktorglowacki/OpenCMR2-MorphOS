@@ -60,6 +60,10 @@ struct CarStageTiming;
 extern Unk0x00542e78 g_playerCheckpointRecords[8];
 extern CarStageTiming g_carStageTiming[8];
 extern int g_stageClock;
+extern int g_driverFinishTimes[8];
+extern void StageTiming_InsertDriverSplitRanking(int, int, int);
+extern int StageTiming_GetDriverSlot(int);
+extern int GetStageSplitCount();
 extern char g_sessionName[20];
 extern ReplayStream *Race_GetPlayerRecordPointer(int);
 extern int Replay_StopRecording(BYTE *);
@@ -75,6 +79,9 @@ extern void SavedGames_LoadRecords();
 extern int SavedGames_GetCount();
 extern char g_winnerFormat[];
 extern char g_ghostName[4];
+extern int *RallyData_GetDriverSettingPair(int);
+extern int *RallyData_GetDriverPairRecord(int);
+extern unsigned short RallyData_GetPrimaryStageScoreScale();
 
 static DWORD virtualTime = 1000;
 static double virtualFraction; // of the current millisecond, above 1000 FPS
@@ -99,8 +106,12 @@ struct Probe : Diagnostics::TimingObserver {
     int challengeWidth = 0, challengeHeight = 0;
     bool challengeSizeSet = false, challengeLayoutSeen = false, challengeLayoutRestored = true;
     unsigned nextStageDrivingTicks = 0;
+    // OPENCMR2_PROBE_FINISH_EVERY=N: every stage finishes after N driving ticks.
+    unsigned finishEvery = 0, stageDrivingTicks = 0, stagesFinished = 0;
+    bool stageFinished = false;
     BYTE state = 0;
     explicit Probe(FILE *file, unsigned count) : trace(file), target(count) {
+        if (const char *every = getenv("OPENCMR2_PROBE_FINISH_EVERY")) finishEvery = unsigned(atoi(every));
         if (const char *size = getenv("OPENCMR2_PROBE_CHALLENGE_LAYOUT")) {
             if (sscanf(size, "%dx%d", &challengeWidth, &challengeHeight) != 2 ||
                 challengeWidth < 640 || challengeWidth > 8192 || challengeHeight < 480 || challengeHeight > 8192)
@@ -164,6 +175,15 @@ struct Probe : Diagnostics::TimingObserver {
         // again (Restart in the results menu), not Finland stage 2.
         if (finishInjected && value != 8)
             leftRace = true;
+        if (stageFinished && value != 8) {
+            stageFinished = false;
+            stageDrivingTicks = 0;
+        }
+        if (finishEvery && value == 8 && !stageFinished && !stageDrivingTicks)
+            fprintf(stderr, "probe: stage %u country=%u stage=%u weather=%d,%d fog=%d time=%u at tick %u\n", stagesFinished,
+                    RallyDataCountryIndex(), RallyDataStageIndex(), RallyData_GetDriverSettingPair(RallyDataStageIndex())[0],
+                    RallyData_GetDriverSettingPair(RallyDataStageIndex())[1], *RallyData_GetDriverPairRecord(RallyDataStageIndex()),
+                    unsigned(RallyData_GetPrimaryStageScoreScale()), tick);
         if (finishInjected && value == 8 &&
             (getenv("OPENCMR2_PROBE_RESTART") ? leftRace : RallyDataCountryIndex() == 0 && RallyDataStageIndex() == 1)) {
             if (!nextStageDrivingTicks) fprintf(stderr, "probe: Finland stage 2 driving at tick %u\n", tick);
@@ -299,13 +319,20 @@ struct Probe : Diagnostics::TimingObserver {
                     tick, stream->playing, stream->lane, stream->frame,
                     stream->lane < stream->laneCount ? stream->pLaneSamples[stream->lane] : 0);
         }
-        if (const char *finishAt = getenv("OPENCMR2_PROBE_FINISH_AT_TICK")) {
-            if (!finishInjected && tick + 1 == unsigned(atoi(finishAt)) && state == 8) {
-                StageTiming_RecordDriverTimeoutFinish(0);
-                CGame::PromoteCallbackEntryByRule((CallbackStateMachine *)StageUI_GetRaceResultTable(), 0, 0, 2);
-                finishInjected = true;
-                fprintf(stderr, "probe: finish transition requested at tick %u\n", tick + 1);
+        const char *finishAt = getenv("OPENCMR2_PROBE_FINISH_AT_TICK");
+        if (state == 8 && (finishAt ? !finishInjected && tick + 1 == unsigned(atoi(finishAt))
+                                    : finishEvery && !stageFinished && ++stageDrivingTicks == finishEvery)) {
+            StageTiming_RecordDriverTimeoutFinish(0);
+            // A championship goes on after a top-six rally: the stage clock
+            // without the timeout's three minutes, ranked as at the finish line.
+            if (!finishAt) {
+                g_driverFinishTimes[0] = g_stageClock;
+                StageTiming_InsertDriverSplitRanking(StageTiming_GetDriverSlot(0), g_stageClock, GetStageSplitCount());
             }
+            CGame::PromoteCallbackEntryByRule((CallbackStateMachine *)StageUI_GetRaceResultTable(), 0, 0, 2);
+            finishInjected = stageFinished = true;
+            ++stagesFinished;
+            fprintf(stderr, "probe: finish transition requested at tick %u\n", tick + 1);
         }
         CaptureMemory();
         fprintf(trace, "{\"tick\":%u,\"state\":%u,\"driving_tick\":%u,\"rng\":%u,\"input\":{\"digital\":[%d,%d,%d,%d],\"handbrake\":%d,\"steering\":%d,\"pedal\":%d,\"shift\":[%d,%d,%d,%d]},\"cars\":[",
@@ -678,6 +705,7 @@ int main(int argc, char **argv) {
     if (strcmp(g_winnerFormat, "%s, %s") != 0 || strlen(g_ghostName) >= sizeof(g_ghostName))
         fprintf(stderr, "probe: results menu data overwritten (ghost name %zu bytes)\n", strlen(g_ghostName));
     if (probe.finishInjected) fprintf(stderr, "probe: Finland stage 2 driving ticks=%u\n", probe.nextStageDrivingTicks);
+    if (probe.finishEvery) fprintf(stderr, "probe: %u stages finished\n", probe.stagesFinished);
     fprintf(stderr, "probe: RNG changed in %u race frames without a simulation step\n", probe.renderOnlyRngChanges);
     fprintf(stderr, "probe: %u ticks, %u driving ticks, %u ms; %s\n", probe.tick, probe.drivingTick, virtualTime, ok ? "complete" : "FAILED");
     CMain::UnwindGameCallbacks();
