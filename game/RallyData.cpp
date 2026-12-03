@@ -7750,9 +7750,6 @@ BYTE g_unk0x00516968[9] = {2, 2, 3, 2, 2, 3, 2, 2, 3};
 // GLOBAL: CMR2 0x005338f0
 BYTE g_opponentClassMinHold[9];
 
-// GLOBAL: CMR2 0x00516a04
-char g_strHere[] = "here\n";
-
 // Picks the opponent line-up of the three groups: random classes and ratings
 // drawn from the rally's class table, with runs of the same class and limited
 // jumps between neighbours. Network games reuse the host's seed instead.
@@ -7782,7 +7779,6 @@ void RallyData_PickOpponentLineups(void)
     int *pIn;
 
     if ((CGameInfo::GetConfiguredGameMode() == 2 || CGameInfo::GetConfiguredGameMode() == 9) && g_driverGroupTable.field_0x6d0 != 0) {
-        puts(g_strHere);
         RallyData_ResetDriverPairingTables(g_driverGroupTable.field_0x53c);
         return;
     }
