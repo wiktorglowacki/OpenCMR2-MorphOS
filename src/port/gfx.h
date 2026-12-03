@@ -255,6 +255,9 @@ void Gfx_GetViewport(GfxViewport *viewport);
    buffer's pixels, which are still rasterised at their resolution. 0, 0 is
    the back buffer's own size. Render-target textures are not scaled. */
 void Gfx_SetVirtualScreen(int width, int height);
+/* Ratio of the rasterised back buffer's height to the requested video mode's
+   height (1.0 except when presenting directly into the window drawable). */
+float Gfx_GetRenderScale(void);
 
 /* Preserve drawing state around temporary passes such as movie playback.
    Referenced textures must remain alive until the matching PopState. */

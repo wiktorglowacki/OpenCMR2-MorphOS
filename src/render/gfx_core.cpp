@@ -519,6 +519,11 @@ extern "C" void Gfx_SetVirtualScreen(int width, int height)
     Touch();
 }
 
+extern "C" float Gfx_GetRenderScale(void)
+{
+    return (s_target == NULL && s_executor != NULL) ? s_executor->RenderScale() : 1.0f;
+}
+
 extern "C" void Gfx_GetViewport(GfxViewport *viewport)
 {
     *viewport = s_state.viewport;

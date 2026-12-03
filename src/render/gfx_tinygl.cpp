@@ -265,6 +265,7 @@ struct Executor : GfxExecutor {
     Cache cache;
     const GfxDrawState *lastState = nullptr;
     bool lastTL = false;
+    bool lastSmoothPoint = false;
     int fogKind = FOG_OFF;
     FogKey emulatedFog = { FOG_OFF, 0.0f, 1.0f, 0 };
     bool colorSum = false;
@@ -519,6 +520,13 @@ struct Executor : GfxExecutor {
         AdoptWindowSize();
     }
 
+    float RenderScale() const override
+    {
+        if (!directPresent || capW <= 0 || capH <= 0 || winW <= 0 || winH <= 0)
+            return 1.0f;
+        return (float)GetPresentationRect(capW, capH, winW, winH, false).height / capH;
+    }
+
     // ---- textures ----
 
     // A level as RGBA bytes (Direct3D's colours are 0xAARRGGBB words).
@@ -611,16 +619,18 @@ struct Executor : GfxExecutor {
         }
     }
 
-    void SetSampler(int unit, GfxTexture *t, const GfxStageState &st, GLenum kind, bool unitActive)
+    void SetSampler(int unit, GfxTexture *t, const GfxStageState &st, GLenum kind, bool unitActive, bool smoothPoint)
     {
         TglTexture *g = (TglTexture *)t->gpu;
-        bool linear = st.minFilter == GFX_FILTER_LINEAR;
+        bool forceLinear = smoothPoint && kind == GL_TEXTURE_2D && st.magFilter == GFX_FILTER_POINT &&
+                           st.mipFilter == GFX_MIPFILTER_NONE;
+        bool linear = forceLinear || st.minFilter == GFX_FILTER_LINEAR;
         GLint minFilter = linear ? GL_LINEAR : GL_NEAREST;
         if (t->mipLevels > 1 && st.mipFilter == GFX_MIPFILTER_LINEAR)
             minFilter = linear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR;
         else if (t->mipLevels > 1 && st.mipFilter == GFX_MIPFILTER_POINT)
             minFilter = linear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
-        GLint magFilter = st.magFilter == GFX_FILTER_LINEAR ? GL_LINEAR : GL_NEAREST;
+        GLint magFilter = (forceLinear || st.magFilter == GFX_FILTER_LINEAR) ? GL_LINEAR : GL_NEAREST;
         GLint wrap = st.address == GFX_ADDRESS_CLAMP    ? GL_CLAMP_TO_EDGE
                      : st.address == GFX_ADDRESS_MIRROR ? GL_MIRRORED_REPEAT
                                                         : GL_REPEAT;
@@ -1069,7 +1079,7 @@ struct Executor : GfxExecutor {
                : s.stages[1].colorOp == GFX_TOP_DISABLE ? 1 : 2;
     }
 
-    void ApplyStages(const GfxDrawState &s, bool tl)
+    void ApplyStages(const GfxDrawState &s, bool tl, bool smoothPoint)
     {
         GfxTexture *textures[2];
         for (int i = 0; i < 2; i++) {
@@ -1158,7 +1168,7 @@ struct Executor : GfxExecutor {
                 cache.stage[i].texture = tex;
             }
             if (env.kind != 0 && t != NULL)
-                SetSampler(i, t, st, kind, unitActive);
+                SetSampler(i, t, st, kind, unitActive, i == 0 && smoothPoint);
         }
     }
 
@@ -1451,11 +1461,62 @@ struct Executor : GfxExecutor {
         glTexCoordPointer(2, GL_FLOAT, stride, v->fogUV);
     }
 
+    // Filter scaled point-sampled 2D sprites linearly (matching the shader
+    // executors' SampleScaledPoint) while keeping 1:1 sprites point-sampled.
+    bool ScaledPointDraw(const GfxFrame &frame, const GfxCommand &c, const GfxDrawState &s) const
+    {
+        if (!c.transformed || s.stages[0].colorOp == GFX_TOP_DISABLE ||
+            s.stages[0].magFilter != GFX_FILTER_POINT || s.stages[0].mipFilter != GFX_MIPFILTER_NONE)
+            return false;
+        GfxTexture *t = Gfx_DrawnTexture(s.stages[0].texture);
+        if (t == NULL || (t->flags & GFX_TEXTURE_CUBE) != 0 || t->width <= 0 || t->height <= 0)
+            return false;
+        int lw = target == NULL ? (s.screenW > 0 ? s.screenW : (directPresent && capW > 0 ? capW : targetW)) : targetW;
+        int lh = target == NULL ? (s.screenH > 0 ? s.screenH : (directPresent && capH > 0 ? capH : targetH)) : targetH;
+        if (lw <= 0 || lh <= 0 || targetW <= 0 || targetH <= 0)
+            return false;
+        if (c.primitive == GFX_TRIANGLESTRIP || c.primitive == GFX_TRIANGLELIST || c.primitive == GFX_TRIANGLEFAN) {
+            uint32_t i0 = 0, i1 = 1, i2 = 2;
+            if (c.firstIndex != ~0u) {
+                if (c.indexCount < 3 || c.firstIndex > frame.indices.size() || frame.indices.size() - c.firstIndex < 3)
+                    return false;
+                i0 = frame.indices[c.firstIndex];
+                i1 = frame.indices[c.firstIndex + 1];
+                i2 = frame.indices[c.firstIndex + 2];
+                if (i0 >= c.vertexCount || i1 >= c.vertexCount || i2 >= c.vertexCount)
+                    return false;
+            } else if (c.vertexCount < 3) {
+                return false;
+            }
+            const uint8_t *base =
+                (c.buffer != NULL ? (const uint8_t *)c.buffer->vertices.data() : frame.vertices.data()) + c.firstVertexByte;
+            const GfxTLVertex *v = (const GfxTLVertex *)base;
+            const GfxTLVertex &a = v[i0], &b = v[i1], &d = v[i2];
+            const float sx = (float)targetW / lw, sy = (float)targetH / lh;
+            const float x1 = (b.sx - a.sx) * sx, y1 = (b.sy - a.sy) * sy;
+            const float x2 = (d.sx - a.sx) * sx, y2 = (d.sy - a.sy) * sy;
+            const float det = x1 * y2 - x2 * y1;
+            if (fabsf(det) < 1e-6f)
+                return false;
+            const float invDet = 1.0f / det;
+            const float du1 = (b.tu - a.tu) * t->width, du2 = (d.tu - a.tu) * t->width;
+            const float dv1 = (b.tv - a.tv) * t->height, dv2 = (d.tv - a.tv) * t->height;
+            const float dudx = (y2 * du1 - y1 * du2) * invDet;
+            const float dudy = (-x2 * du1 + x1 * du2) * invDet;
+            const float dvdx = (y2 * dv1 - y1 * dv2) * invDet;
+            const float dvdy = (-x2 * dv1 + x1 * dv2) * invDet;
+            return fabsf(fabsf(dudx) + fabsf(dudy) - 1.0f) > 0.01f ||
+                   fabsf(fabsf(dvdx) + fabsf(dvdy) - 1.0f) > 0.01f;
+        }
+        return lw != targetW || lh != targetH;
+    }
+
     void Draw(const GfxFrame &frame, const GfxCommand &c)
     {
         const GfxDrawState &s = frame.states[c.state];
         const bool tl = c.transformed;
-        const bool changed = &s != lastState || tl != lastTL;
+        const bool smoothPoint = tl && ScaledPointDraw(frame, c, s);
+        const bool changed = &s != lastState || tl != lastTL || smoothPoint != lastSmoothPoint;
         if (changed) {
             int effW = s.screenW > 0 ? s.screenW : (directPresent ? capW : 0);
             int effH = s.screenH > 0 ? s.screenH : (directPresent ? capH : 0);
@@ -1468,10 +1529,11 @@ struct Executor : GfxExecutor {
                 SetViewport(ox + v.x, oy + Y(v), v.width, v.height, v.minZ, v.maxZ, v, ox, oy);
             ApplyRaster(s);
             ApplyFog(s, tl);
-            ApplyStages(s, tl);
+            ApplyStages(s, tl, smoothPoint);
             drawViewport = v;
             lastState = &s;
             lastTL = tl;
+            lastSmoothPoint = smoothPoint;
         }
 
         // Draws lit with the vertex colour as emission (the stage) get the car's

@@ -120,6 +120,7 @@ void Sprite_DrawLayer(int layer)
         pSprite = g_spriteLayer1;
         break;
     }
+    const float screenScale = g_spriteScreenScale * Gfx_GetRenderScale();
     for (n = 0; n < count; n++) {
         // A sprite without texture is skipped without advancing (as the original does).
         if (pSprite->pTexture == NULL)
@@ -166,17 +167,29 @@ void Sprite_DrawLayer(int layer)
         y0 += pSprite->subpixel[1] / 256.0f;
         y1 += pSprite->subpixel[1] / 256.0f;
         inset = Gfx_GetSpriteTexelInset(pSprite->pTexture->pSurface);
-        if (pSprite->src.w > 0 && X87S_MUL(X87S_LOAD(pSprite->dst.w), g_spriteScreenScale) > pSprite->src.w) {
-            u0 = X87S_DIV((X87S_ADD(X87S_LOAD(pSprite->src.x), inset)), w);
-            u1 = X87S_DIV((X87S_SUB(X87S_LOAD(pSprite->src.x + pSprite->src.w), inset)), w);
-            x0 += X87S_SUB(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.w)), X87S_LOAD(pSprite->src.w)), 0.5f);
-            x1 -= X87S_ADD(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.w)), X87S_LOAD(pSprite->src.w)), 0.5f);
+        if (pSprite->src.w > 0 && X87S_MUL(X87S_LOAD(pSprite->dst.w), screenScale) > pSprite->src.w) {
+            if (pSprite->src.w > 2.0f * inset) {
+                u0 = X87S_DIV((X87S_ADD(X87S_LOAD(pSprite->src.x), inset)), w);
+                u1 = X87S_DIV((X87S_SUB(X87S_LOAD(pSprite->src.x + pSprite->src.w), inset)), w);
+                x0 += X87S_SUB(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.w)), X87S_LOAD(pSprite->src.w)), 0.5f);
+                x1 -= X87S_ADD(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.w)), X87S_LOAD(pSprite->src.w)), 0.5f);
+            } else {
+                u0 = u1 = X87S_DIV(X87S_ADD(X87S_LOAD(pSprite->src.x), X87S_MUL(0.5f, X87S_LOAD(pSprite->src.w))), w);
+                x0 -= 0.5f;
+                x1 -= 0.5f;
+            }
         }
-        if (pSprite->src.h > 0 && X87S_MUL(X87S_LOAD(pSprite->dst.h), g_spriteScreenScale) > pSprite->src.h) {
-            v0 = X87S_DIV((X87S_ADD(X87S_LOAD(pSprite->src.y), inset)), h);
-            v1 = X87S_DIV((X87S_SUB(X87S_LOAD(pSprite->src.y + pSprite->src.h), inset)), h);
-            y0 += X87S_SUB(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.h)), X87S_LOAD(pSprite->src.h)), 0.5f);
-            y1 -= X87S_ADD(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.h)), X87S_LOAD(pSprite->src.h)), 0.5f);
+        if (pSprite->src.h > 0 && X87S_MUL(X87S_LOAD(pSprite->dst.h), screenScale) > pSprite->src.h) {
+            if (pSprite->src.h > 2.0f * inset) {
+                v0 = X87S_DIV((X87S_ADD(X87S_LOAD(pSprite->src.y), inset)), h);
+                v1 = X87S_DIV((X87S_SUB(X87S_LOAD(pSprite->src.y + pSprite->src.h), inset)), h);
+                y0 += X87S_SUB(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.h)), X87S_LOAD(pSprite->src.h)), 0.5f);
+                y1 -= X87S_ADD(X87S_DIV(X87S_MUL(inset, X87S_LOAD(pSprite->dst.h)), X87S_LOAD(pSprite->src.h)), 0.5f);
+            } else {
+                v0 = v1 = X87S_DIV(X87S_ADD(X87S_LOAD(pSprite->src.y), X87S_MUL(0.5f, X87S_LOAD(pSprite->src.h))), h);
+                y0 -= 0.5f;
+                y1 -= 0.5f;
+            }
         }
         if (pSprite->param & 5) {
             t = u0;

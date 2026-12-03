@@ -171,6 +171,7 @@ struct GfxExecutor {
     // Completes the back buffer read the last presented frame started, when
     // the game asks for its pixels (Gfx_ReadBackBuffer).
     virtual void CollectReadback(GfxReadback &) {}
+    virtual float RenderScale() const { return 1.0f; }
 };
 
 GfxExecutor *Gfx_CreateGpuExecutor(void);
