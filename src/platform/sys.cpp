@@ -377,6 +377,10 @@ std::string MissingGameData(const std::string &dir)
 
 std::string WithSlash(std::string dir)
 {
+#ifdef __MORPHOS__
+    if (!dir.empty() && dir.back() == ':')
+        return dir;
+#endif
     if (!dir.empty() && dir.back() != '/')
         dir += '/';
     return dir;
@@ -644,14 +648,19 @@ bool Platform_Init(int argc, char **argv)
         s_userDir = WithSlash(userDir);
         if (!SDL_CreateDirectory(s_userDir.c_str())) {
             fprintf(stderr, "Cannot create user directory: %s\n", SDL_GetError());
+            Platform_Shutdown();
             return false;
         }
     } else {
+#ifdef __MORPHOS__
+        s_userDir = "PROGDIR:";
+#else
         char *pref = SDL_GetPrefPath("", "OpenCMR2");
         s_userDir = pref ? pref : "./";
         SDL_free(pref);
         if (pref != NULL)
             MoveOldUserDir(s_userDir);
+#endif
     }
     s_logFile = OpenHostFile((s_userDir + "opencmr2.log").c_str(), "w");
 
