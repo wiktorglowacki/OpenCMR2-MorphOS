@@ -8,8 +8,8 @@ so upstream fixes land and conflicts show up as normal merge conflicts.
 
     tools/sync_upstream.py [--remote upstream] [--ref main] [--dry-run]
 
-The remote defaults to "upstream" (add it with
-`git remote add upstream <path or URL of CMR2Decomp>`).
+Pass the path, URL or remote name of CMR2Decomp with --remote. The default
+"upstream" is for checkouts that already use that name for CMR2Decomp.
 """
 import argparse
 import subprocess
@@ -34,6 +34,8 @@ def main():
     old = (ROOT / "UPSTREAM").read_text().strip()
     git("fetch", "--quiet", args.remote, args.ref)
     new = git("rev-parse", "FETCH_HEAD").strip()
+    if not git("ls-tree", "-d", new, "--", "CMR2Decomp").strip():
+        sys.exit("Expected the CMR2Decomp source tree. Pass its URL or remote name with --remote.")
     if new == old:
         print("game/ is up to date with", new[:10])
         return 0

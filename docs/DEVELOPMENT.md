@@ -91,7 +91,15 @@ need raising under the sanitizers.
 ## Source sync and generated files
 
 `game/` follows CMR2Decomp; `UPSTREAM` records the imported commit.
-Use `tools/sync_upstream.py`, inspect its changes and resolve any conflicts.
+The fork's `upstream` remote tracks OpenCMR2. To import decompiled code,
+give the sync tool the CMR2Decomp repository explicitly:
+
+```sh
+tools/sync_upstream.py --remote https://github.com/pablocpas/CMR2Decomp.git --dry-run
+```
+
+Remove `--dry-run` to apply the import, then inspect the changes and resolve
+any conflicts.
 Port adaptations and tests must remain valid after a sync. Port code keeps the
 original's floating-point conventions: after a sync that touches it, run
 `tools/ftoi_rewrite.py --port` (float-to-integer conversions) and
