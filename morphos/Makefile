@@ -62,8 +62,8 @@ $(B)/gen/opencmr2_icon.h: cmake/embed_spirv.cmake res/opencmr2_icon.bmp res/open
 $(B)/src/render/outline_font.o: $(B)/gen/fonts_embedded.h
 $(B)/src/platform/sys.o: $(B)/gen/opencmr2_icon.h
 $(QIFIST:%=$(B)/game/%.o): GAMEFLAGS += -DCMR2_QIFIST
-$(B)/src/render/gfx_core.o: CXXFLAGS += -DOPENCMR2_RENDERER_GL
-$(B)/src/render/gfx_tinygl.o: CXXFLAGS += -fno-math-errno -ffp-contract=fast
+$(B)/src/render/gfx_core.o: CXXFLAGS += -DOPENCMR2_RENDERER_GL -O3 -fno-math-errno -ffp-contract=fast
+$(B)/src/render/gfx_tinygl.o: CXXFLAGS += -O3 -fno-math-errno -ffp-contract=fast
 
 $(B)/game/%.o: game/%.cpp
 	@mkdir -p $(@D)
