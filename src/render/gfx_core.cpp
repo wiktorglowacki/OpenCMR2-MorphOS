@@ -1193,19 +1193,21 @@ void Gfx_SetWindowMode(SDL_Window *window, bool fullscreen, int width, int heigh
 {
     if (window == NULL)
         return;
-    bool wasFullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
     SDL_SetWindowFullscreen(window, fullscreen);
-    if (fullscreen)
-        return;
-    // Leaving fullscreen restores the earlier window size; the new size
-    // only applies once the window is out of fullscreen.
-    if (wasFullscreen)
-        SDL_SyncWindow(window);
-    int scale = Platform_GetSettingInt("video.window_scale", 1);
-    if (scale < 1)
-        scale = 1;
-    SDL_SetWindowSize(window, width * scale, height * scale);
-    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    if (!fullscreen)
+    {
+        // Leaving fullscreen restores the earlier window size; the new size
+        // only applies once the window is out of fullscreen.
+        int scale = Platform_GetSettingInt("video.window_scale", 1);
+        if (scale < 1)
+            scale = 1;
+        SDL_SetWindowSize(window, width * scale, height * scale);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    }
+    // The window manager applies a mode change and resize on its own time,
+    // and may give less than asked (a window cannot be larger than the
+    // screen): wait for it, so the caller can see what the window became.
+    SDL_SyncWindow(window);
 }
 
 bool Gfx_FrameHashWanted(void)
