@@ -1015,6 +1015,9 @@ extern "C" void Sys_ShowCursor(BOOL show)
 
 extern "C" void Sys_GetDesktopSize(int *width, int *height)
 {
+    const char *size = getenv("OPENCMR2_DESKTOP");
+    if (size != NULL && sscanf(size, "%dx%d", width, height) == 2)
+        return;
     SDL_DisplayID display = s_window ? SDL_GetDisplayForWindow(s_window) : SDL_GetPrimaryDisplay();
     const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(display);
     // In pixels: a scaled desktop (Wayland, macOS) gives its size in points,

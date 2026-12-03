@@ -394,6 +394,19 @@ static int ForcedCursor(int id) {
     return -1;
 }
 
+// OPENCMR2_PROBE_DISPLAY_MODE=WxH: the index of that size in the renderer's
+// mode list, or -1.
+static int DisplayModeIndex(const char *size) {
+    int w, h;
+    if (size == nullptr || sscanf(size, "%dx%d", &w, &h) != 2) return -1;
+    for (int i = 0; i < Gfx_GetDisplayModeCount(); i++) {
+        int modeW, modeH;
+        Gfx_GetDisplayMode(i, &modeW, &modeH);
+        if (modeW == w && modeH == h) return i;
+    }
+    return -1;
+}
+
 static void ConfigureMenu(Menu *menu) {
     if (!menu) return;
     // Unlock tracks only in this isolated test profile; still select them
@@ -530,7 +543,8 @@ int main(int argc, char **argv) {
     const char *lanRole = getenv("OPENCMR2_PROBE_LAN_ROLE");
     const Uint64 lanOrigin = SDL_GetTicks();
     bool lanReady = false;
-    for (unsigned frame = 0; frame < 200000 && probe.tick < ticks && !CGame::m_shouldExit; ++frame) {
+    const unsigned maxFrames = getenv("OPENCMR2_PROBE_FRAMES") ? unsigned(atoi(getenv("OPENCMR2_PROBE_FRAMES"))) : 200000;
+    for (unsigned frame = 0; frame < maxFrames && probe.tick < ticks && !CGame::m_shouldExit; ++frame) {
         // Socket threads use wall time, even when the simulation clock is
         // controlled. Give both independent game processes time to exchange
         // discovery, lobby and race-start packets.
@@ -550,6 +564,22 @@ int main(int argc, char **argv) {
             g_pGraphics->resX = probe.challengeWidth;
             g_pGraphics->resY = probe.challengeHeight;
             probe.challengeSizeSet = true;
+        }
+        static bool resolutionSet;
+        static bool modeSelected;
+        if (const char *size = getenv("OPENCMR2_PROBE_RESOLUTION"); size && mode == 3 && !resolutionSet) {
+            int w, h;
+            resolutionSet = true;
+            if (sscanf(size, "%dx%d", &w, &h) != 2) return 1;
+            // Recreate the game's render state too: Gfx_SetVideoMode resets it.
+            CGraphics::RecreateGraphicsDeviceAndResources(w, h, g_pGraphics->depth,
+                CGameInfo::GetGraphicsOptionBits5To8(), CGraphics::GetSelectedRenderDeviceIndex());
+            if (g_pGraphics->resX != unsigned(w) || g_pGraphics->resY != unsigned(h)) return 1;
+            CGameInfo::m_gameInfo.screenWidth = g_pGraphics->resX = w;
+            CGameInfo::m_gameInfo.screenHeight = g_pGraphics->resY = h;
+            int drawableW, drawableH;
+            if (!SDL_GetWindowSizeInPixels(Platform_GetWindow(), &drawableW, &drawableH)) return 1;
+            fprintf(stderr, "probe: resolution %dx%d, drawable %dx%d\n", w, h, drawableW, drawableH);
         }
         // Create the fixture from a real garage session. A second probe run
         // selects it through the frontend's Load Game menu.
@@ -642,6 +672,38 @@ int main(int argc, char **argv) {
                 menu->cursor = holdMap ? 0 : forced >= 0 ? forced : 3;
             }
             else ConfigureMenu(menu);
+            // OPENCMR2_PROBE_DISPLAY_MODE=WxH: the display mode screen is a
+            // single spinner whose value is the mode index; step it to that
+            // mode and let Enter apply it, so the change runs through the
+            // game's own video screen (FrontendMenu_ApplyDisplayMode) and not
+            // Gfx_SetVideoMode alone. Down/up move the selection.
+            static int wantedMode = -2;
+            if (wantedMode == -2)
+                wantedMode = DisplayModeIndex(getenv("OPENCMR2_PROBE_DISPLAY_MODE"));
+            const bool displayModeMenu = menu != NULL && menu->itemCount == 1 && menu->items[0].type == 3 &&
+                menu->items[0].min >= 2;
+            bool modePending = false;
+            static int modeFrames;
+            bool modeDone = false;
+            if (wantedMode >= 0 && displayModeMenu) {
+                int shown = menu->items[0].max;
+                if (shown != wantedMode) {
+                    modePending = true;
+                    if (frame % 6 < 3) keys[shown < wantedMode ? INPUT_KEY_DOWN : INPUT_KEY_UP] = 0x80;
+                } else if (!modeSelected) {
+                    modeSelected = true;
+                    fprintf(stderr, "probe: display mode %d selected at %u ms\n", wantedMode, virtualTime);
+                }
+            }
+            // One Enter applies the mode; then stay on the screen.
+            if (modeSelected) {
+                modeDone = modeFrames++ > 12;
+                static int shownResX;
+                if (g_pGraphics->resX != shownResX) {
+                    shownResX = g_pGraphics->resX;
+                    fprintf(stderr, "probe: resolution %dx%d at %u ms\n", g_pGraphics->resX, g_pGraphics->resY, virtualTime);
+                }
+            }
             bool holdLobby = false;
             if (lanRole && menu == FrontendMenu_GetNetworkSessionSetup()) {
                 holdLobby = true;
@@ -675,14 +737,17 @@ int main(int argc, char **argv) {
                     ++pressesDone;
                 }
             } else
-            if ((frame % 12 == 6 || !menu) && !(holdMap && mapOpening) && !holdLobby) {
+            if (!modePending && !modeDone && (frame % 12 == 6 || !menu) && !(holdMap && mapOpening) && !holdLobby) {
                 keys[INPUT_KEY_RETURN] = 0x80;
                 // Blocking movie playback consumes SDL events itself.
                 SDL_Event event{};
                 event.type = SDL_EVENT_KEY_DOWN;
                 event.key.scancode = SDL_SCANCODE_RETURN;
                 SDL_PushEvent(&event);
-            }
+            } else if (probe.finishEvery && mode == 3 && (frame % 12 == 7 || frame % 12 == 8))
+                // The race menus read keys on simulation steps: hold the press
+                // over three frames so that one of them steps at any phase.
+                keys[INPUT_KEY_RETURN] = 0x80;
         }
         CGame::UpdateActiveSoundSlots();
         probe.BeginFrame();
