@@ -1,9 +1,9 @@
 # Windows x64 builds
 
 The [build workflow](../.github/workflows/build.yml) builds, tests and
-packages Linux (i686, x86-64, ARM64), macOS (ARM64) and Windows (x64).
-Pushing a tag whose name starts with `v` publishes every package and its
-SHA-256 in a GitHub release, only after all jobs pass.
+packages Linux (i686, x86-64, ARM64), macOS (ARM64) Windows (x64) and Android.
+In the upstream repository, pushing a tag whose name starts with `v` publishes
+the packages to a GitHub release after the build jobs pass.
 
 The Windows package, `OpenCMR2-Windows-x64.zip`, contains `opencmr2.exe`,
 SDL3 and the other non-system DLLs it needs, and the licences. It contains

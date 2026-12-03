@@ -2,7 +2,8 @@
 
 OpenCMR2 is a native port of Colin McRae Rally 2.0 built from the
 [CMR2Decomp](https://github.com/pablocpas/CMR2Decomp) decompilation. It runs on
-SDL3 and the SDL GPU API (Vulkan, Metal) and needs the original game data.
+SDL3 and needs the original PC game data. MorphOS uses TinyGL on big-endian
+PowerPC. The desktop builds use the SDL GPU API or OpenGL.
 
 ## Layout
 
@@ -11,7 +12,8 @@ SDL3 and the SDL GPU API (Vulkan, Metal) and needs the original game data.
 | `game/` | The decompiled game, synced from CMR2Decomp (`tools/sync_upstream.py`, last commit in `UPSTREAM`). |
 | `src/port/` | The platform API the game calls: `types.h`, `sys.h`, `gfx.h`, `audio.h`, `input.h`, `movie.h`, `net.h`. Portable functions, compatibility types and disk-to-native layout conversion. |
 | `src/platform/` | `main()`, window and event loop, time, files, configuration (SDL3). |
-| `src/render/` | The SDL_GPU renderer behind `gfx.h`, and its shaders. |
+| `src/render/` | TinyGL, SDL GPU and OpenGL renderers behind `gfx.h`. |
+| `morphos/` | Cross-build, installer, archive tools and TinyGL smoke test. |
 | `src/audio/` | Mixer behind `audio.h` (SDL3 audio streams), WAV and MS-ADPCM decoding. |
 | `src/input/` | Keyboard, mouse, joysticks, gamepads and force feedback (SDL3). |
 | `src/video/` | Standalone Bink 1 (`BIKi`) video/audio decoder behind `movie.h`; queued sound uses the SDL3 mixer. No external codec library. See [VIDEO.md](VIDEO.md). |
@@ -179,7 +181,8 @@ The compiler flags encode what the decompiled code relies on:
 - `linux` and `linux-debug`: native Linux x86-64/ARM64, with optional sanitizers.
 - `windows-x64` and `macos`: Windows x64 and macOS Apple silicon.
 
-All target presets are built, tested and packaged in CI. Linux x86-64 and
+The MorphOS cross-build uses [the port Makefile](../morphos/Makefile).
+Upstream CI builds the desktop and Android packages. Linux x86-64 and
 Windows x64 under Wine have real-stage regression coverage; ARM64, macOS and
 physical Windows gameplay still need validation. Remaining raw accesses are tracked in the
 [generated audit](64bit-raw-access.md).

@@ -5,6 +5,7 @@ These guides describe the maintained workflow and current project scope.
 
 | Guide | Contents |
 | --- | --- |
+| [MorphOS](../morphos/README-MorphOS.txt) | Installation, controls, known limits and the PowerPC cross-build. |
 | [Architecture](ARCHITECTURE.md) | Source layout, platform APIs and renderer design. |
 | [Development](DEVELOPMENT.md) | Tests, source sync, generated files and repository hygiene. |
 | [Baseline capture](BASELINE.md) | Stage capture, replay and profiling. |

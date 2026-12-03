@@ -2,9 +2,32 @@
   <img src="docs/logo.jpeg" width="320" alt="OpenCMR2 logo">
 </p>
 
-# OpenCMR2
+# OpenCMR2 for MorphOS
 
-[![Build](https://github.com/pablocpas/OpenCMR2/actions/workflows/build.yml/badge.svg)](https://github.com/pablocpas/OpenCMR2/actions/workflows/build.yml)
+This fork ports OpenCMR2 1.7.0 to big-endian PowerPC using SDL3 and TinyGL.
+You need MorphOS 3.20 or later, a TinyGL-supported graphics card, the SDL3
+runtime and your own copy of Colin McRae Rally 2.0 for PC. The MorphOS build
+supports single-player racing. See the [MorphOS guide](morphos/README-MorphOS.txt)
+for installation, game data, controls and settings.
+
+### Build for MorphOS
+
+From the root of this fork, set `GG` to the cross-toolchain directory that
+contains `bin/ppc-morphos-g++`. Set `SDL3` to the MorphOS SDL3 SDK directory
+that contains `include/SDL3` and `lib/libSDL3.a`.
+
+```sh
+export GG=/path/to/gg
+export SDL3=/path/to/SDL3/SDK
+make -f morphos/Makefile check all
+./morphos/dist.sh
+```
+
+The executable is `build/mos/opencmr2`. Packaging requires Git, GNU Make,
+CMake and the Unix `lha` archiver. It rebuilds from committed sources and
+writes the installer archive and its Aminet readme to `build/dist/`.
+
+## Upstream OpenCMR2
 
 OpenCMR2 is a work-in-progress native port of **Colin McRae Rally 2.0** (PC, 2000)
 to modern platforms, built on the [CMR2Decomp](https://github.com/pablocpas/CMR2Decomp)
@@ -22,11 +45,11 @@ https://github.com/user-attachments/assets/3c7322dc-576b-4fb0-8d6a-4d17de6fe17d
 > This repository contains no game assets. You need your own copy of the
 > original PC version of Colin McRae Rally 2.0 to play.
 
-## Status
+## Upstream status
 
 Everything tested so far works: the intro videos, the menus, the stages and
 network races over LAN. The project is still in development, so you may find
-bugs. If you do, please [report them](https://github.com/pablocpas/OpenCMR2/issues).
+bugs. For issues that also affect upstream, [report them](https://github.com/pablocpas/OpenCMR2/issues).
 The game code follows CMR2Decomp, and its progress is brought into the port
 as it is made.
 
@@ -88,8 +111,8 @@ original look stays available.
 
 ## Running
 
-Download the package for your platform from
-[Releases](https://github.com/pablocpas/OpenCMR2/releases):
+For the platforms below, download a package from
+[upstream releases](https://github.com/pablocpas/OpenCMR2/releases):
 
 | Platform | Package |
 | --- | --- |
@@ -191,7 +214,7 @@ in `CMakePresets.json`:
 
 OpenCMR2 needs SDL 3.4 or later. An installed SDL3 of that version is used;
 otherwise CMake downloads and builds it and places it next to the executable
-(to force this, pass `-DOPENCMR2_VENDORED_SDL=ON`). Start by cloning the repository:
+(to force this, pass `-DOPENCMR2_VENDORED_SDL=ON`). To build an upstream release from its sources:
 
 ```sh
 git clone https://github.com/pablocpas/OpenCMR2.git

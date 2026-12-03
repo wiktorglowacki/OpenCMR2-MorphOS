@@ -1,5 +1,8 @@
 # Network play
 
+The MorphOS build supports single-player racing only. The instructions below
+apply to builds with ENet.
+
 The original used DirectPlay 4. OpenCMR2 keeps the game's network code and
 its DirectPlay model (`src/port/net.h`) and implements it over UDP with
 [ENet](http://enet.bespin.org) (`third_party/enet`, MIT): `src/net/`.

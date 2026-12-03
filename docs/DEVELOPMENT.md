@@ -1,7 +1,7 @@
 # Development workflow
 
 Build requirements and platform presets are in the root [README](../README.md).
-CI builds each supported platform using the same presets.
+Upstream CI builds the desktop and Android targets. The MorphOS cross-build uses `morphos/Makefile`.
 
 ## Build and test
 
