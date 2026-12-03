@@ -2,6 +2,7 @@
 // built with the x87 at single precision as on Windows (tests/reference/x87-single).
 #include "port/types.h"
 #include "FixedPoint.h"
+#include "port/disk.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -14,6 +15,7 @@ template <class T> static void Compare(FILE *file, const char *name, const T *ta
         if (fread(&expected, sizeof(expected), 1, file) != 1) {
             fprintf(stderr, "math tables: truncated reference\n"); exit(1);
         }
+        Disk_SwapValues(&expected, sizeof(expected), 1);
         if (table[i] != expected) {
             fprintf(stderr, "%s[%u]: original %lld, port %lld\n", name, i,
                     (long long)expected, (long long)table[i]); exit(1);
