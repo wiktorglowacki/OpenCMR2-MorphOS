@@ -24,14 +24,18 @@ add_executable(bink_decoder_test bink_decoder.cpp)
 target_link_libraries(bink_decoder_test PRIVATE opencmr2_bink)
 add_test(NAME bink_decoder COMMAND bink_decoder_test)
 
-add_executable(movie_playback_test movie_playback.cpp ${PROJECT_SOURCE_DIR}/src/video/movie.cpp)
+add_executable(movie_playback_test movie_playback.cpp ${PROJECT_SOURCE_DIR}/src/video/movie.cpp
+    ${PROJECT_SOURCE_DIR}/src/port/disk_order.cpp)
 target_link_libraries(movie_playback_test PRIVATE opencmr2_bink)
+target_include_directories(movie_playback_test PRIVATE ${PROJECT_SOURCE_DIR}/game ${PROJECT_SOURCE_DIR}/src/port/compat)
 add_test(NAME movie_playback COMMAND movie_playback_test)
 
 add_executable(movie_render_state_test movie_render_state.cpp
     ${PROJECT_SOURCE_DIR}/src/diagnostics/observer.cpp
-    ${PROJECT_SOURCE_DIR}/src/video/movie.cpp ${PROJECT_SOURCE_DIR}/src/render/gfx_core.cpp)
+    ${PROJECT_SOURCE_DIR}/src/video/movie.cpp ${PROJECT_SOURCE_DIR}/src/render/gfx_core.cpp
+    ${PROJECT_SOURCE_DIR}/src/port/disk_order.cpp)
 target_link_libraries(movie_render_state_test PRIVATE opencmr2_bink SDL3::SDL3)
+target_include_directories(movie_render_state_test PRIVATE ${PROJECT_SOURCE_DIR}/game ${PROJECT_SOURCE_DIR}/src/port/compat)
 add_test(NAME movie_render_state COMMAND movie_render_state_test)
 
 # FTOI vs a real x87 FISTP (the /QIfist conversion of the original).

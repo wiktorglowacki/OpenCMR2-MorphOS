@@ -1,5 +1,6 @@
 // Bink 1 playback: decode sequential frames and queue the selected sound track.
 #include "port/audio.h"
+#include "port/disk.h"
 #include "port/gfx.h"
 #include "port/movie.h"
 #include "port/sys.h"
@@ -100,9 +101,11 @@ extern "C" void Movie_DecodeFrame(Movie *movie)
     }
     GfxLockedRect rect;
     if (Gfx_LockTexture(movie->texture, 0, 0, &rect)) {
-        for (DWORD y = 0; y < movie->info.height; ++y)
+        for (DWORD y = 0; y < movie->info.height; ++y) {
             memcpy((BYTE *)rect.pixels + y * rect.pitch,
                    movie->decoded.bgrx.data() + size_t(y) * movie->info.width * 4, movie->info.width * 4);
+            Disk_SwapValues((BYTE *)rect.pixels + y * rect.pitch, 4, movie->info.width);
+        }
         Gfx_UnlockTexture(movie->texture, 0, 0);
     }
 }
