@@ -1,8 +1,7 @@
 // Temporary scaffolding so the boot-state functions (0x4d0xxx / 0x50xxxx) can be
 // developed and measured before their dependencies exist. Every entry is a real
 // function in the reference exe with its stdcall argument count; the bodies are
-// empty. DELETE each one as its real implementation lands (layers 0-8 of
-// tools/cascade/README.md).
+// empty. DELETE each one as its real implementation lands.
 
 
 

@@ -1,12 +1,11 @@
-// Temporary link scaffolding for the boot/frontend cascade (see
-// tools/cascade/README.md). The original registers these callbacks by address;
-// none of them is called directly from decompiled code yet, so the bodies stay
-// empty until the real functions are written. Only the stdcall argument count
-// (ret N/4) comes from the original; the parameter types are provisional.
+// Temporary link scaffolding for the boot/frontend cascade. The original
+// registers these callbacks by address; none of them is called directly from
+// decompiled code yet, so the bodies stay empty until the real functions are
+// written. Only the stdcall argument count (ret N/4) comes from the original;
+// the parameter types are provisional.
 //
 // TODO(cascade): replace every entry here with its real implementation and
-// delete this file. Do not add new entries without recording them in
-// tools/cascade/README.md.
+// delete this file.
 
 // 0x004ffab0 implemented in GameInfo.cpp (W194).
 
