@@ -590,8 +590,16 @@ int main(int argc, char **argv) {
         if (mode != 3)
             if (const char *detail = getenv("OPENCMR2_PROBE_CAR_DETAIL"))
                 CGameInfo::SetPreviewMode(unsigned(atoi(detail)));
+        // The fog of a stage, which the rally draws at random (one in five
+        // cloudy stages of Italy and Great Britain).
+        if (mode != 3 && getenv("OPENCMR2_PROBE_FOG")) *RallyData_GetDriverPairRecord(RallyDataStageIndex()) = 1;
         // Stage lighting (shadow zones) is loaded only with this graphics option.
         if (mode != 3 && getenv("OPENCMR2_PROBE_LIGHTING")) CGameInfo::SetGraphicsOptionBit4(1);
+        // The render options' fourth choice: dynamic car reflections (cube maps).
+        if (mode != 3 && getenv("OPENCMR2_PROBE_REFLECTIONS")) {
+            CGameInfo::SetGraphicsOptionBits1To2(3);
+            g_pGraphics->field913_0x3bc = (g_pGraphics->field913_0x3bc | 0x88) & ~0x10;
+        }
         static bool lightingDone;
         if (mode == 3 && probe.tick > 0 && !lightingDone && getenv("OPENCMR2_PROBE_LIGHTING")) {
             lightingDone = true;
