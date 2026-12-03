@@ -7,3 +7,7 @@
 *.swo
 *.py[cod]
 __pycache__/
+# Local toolchain paths and game data for the MorphOS build.
+/morphos/local.mk
+/data/
+/data-extras/
