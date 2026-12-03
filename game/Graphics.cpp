@@ -6884,8 +6884,11 @@ void Graphics_DrawMeshPartsByTexture(Mesh *pMesh)
         ppPart = pMesh->pParts;
         do {
             pPart = *ppPart;
+            int remain = pMesh->field_0x10 - pPart->minIndex;
+            int span = pPart->maxIndex - pPart->minIndex + 1;
+            int vcount = (span > 0 && span < remain) ? span : remain;
             CGraphics::ApplyTextureStageChange(0, CGraphics::m_pTextureManager->textureBuffer[pPart->texture]);
-            Gfx_DrawIndexedPrimitiveVB(GFX_TRIANGLELIST, CGraphics::m_pTextureManager->pVertexBuffers[pMesh->vertexBufferIndex], pMesh->vertexOffset + pPart->minIndex, pMesh->field_0x10 - pPart->minIndex, pPart->pData, pPart->indexCount);
+            Gfx_DrawIndexedPrimitiveVB(GFX_TRIANGLELIST, CGraphics::m_pTextureManager->pVertexBuffers[pMesh->vertexBufferIndex], pMesh->vertexOffset + pPart->minIndex, vcount, pPart->pData, pPart->indexCount);
             CGame::m_unk0x0059ce18 += pPart->indexCount / 3;
             i++;
             ppPart++;
@@ -6906,9 +6909,12 @@ void Graphics_MarkTexturesAndDrawMeshParts(Mesh *pMesh)
         ppPart = pMesh->pParts;
         do {
             pPart = *ppPart;
+            int remain = pMesh->field_0x10 - pPart->minIndex;
+            int span = pPart->maxIndex - pPart->minIndex + 1;
+            int vcount = (span > 0 && span < remain) ? span : remain;
             Frontend_SetObjectField118(CGraphics::m_pTextureManager->textureBuffer[pPart->texture], 10);
             CGraphics::ApplyTextureStageChange(0, CGraphics::m_pTextureManager->textureBuffer[pPart->texture]);
-            Gfx_DrawIndexedPrimitiveVB(GFX_TRIANGLELIST, CGraphics::m_pTextureManager->pVertexBuffers[pMesh->vertexBufferIndex], pMesh->vertexOffset + pPart->minIndex, pMesh->field_0x10 - pPart->minIndex, pPart->pData, pPart->indexCount);
+            Gfx_DrawIndexedPrimitiveVB(GFX_TRIANGLELIST, CGraphics::m_pTextureManager->pVertexBuffers[pMesh->vertexBufferIndex], pMesh->vertexOffset + pPart->minIndex, vcount, pPart->pData, pPart->indexCount);
             CGame::m_unk0x0059ce18 += pPart->indexCount / 3;
             i++;
             ppPart++;
