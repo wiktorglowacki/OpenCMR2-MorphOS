@@ -464,6 +464,25 @@ static void Flush(void)
 
 extern "C" void Gfx_Clear(DWORD flags, DWORD color, float z)
 {
+    if (flags == 0)
+        return;
+    if (!s_frame.commands.empty()) {
+        GfxCommand &prev = s_frame.commands.back();
+        if (prev.type == GFX_CMD_CLEAR &&
+            prev.clearViewport.x == s_state.viewport.x &&
+            prev.clearViewport.y == s_state.viewport.y &&
+            prev.clearViewport.width == s_state.viewport.width &&
+            prev.clearViewport.height == s_state.viewport.height &&
+            prev.clearScreenW == s_state.screenW &&
+            prev.clearScreenH == s_state.screenH) {
+            prev.clearFlags |= flags;
+            if (flags & GFX_CLEAR_TARGET)
+                prev.clearColor = color;
+            if (flags & GFX_CLEAR_ZBUFFER)
+                prev.clearZ = z;
+            return;
+        }
+    }
     GfxCommand cmd = {};
     cmd.type = GFX_CMD_CLEAR;
     cmd.clearFlags = flags;
