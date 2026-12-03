@@ -28,7 +28,7 @@ PLATFORM = src/platform/sys.cpp src/platform/keys.cpp src/platform/msvcrt.cpp sr
 	src/port/replay_disk.cpp src/diagnostics/observer.cpp src/diagnostics/timing.cpp \
 	src/render/gfx_core.cpp src/render/gfx_tinygl.cpp src/render/outline_font.cpp src/render/distance_field.cpp \
 	src/render/vector_sprite.cpp src/audio/audio_sdl.cpp src/input/input_sdl.cpp src/video/movie.cpp \
-	src/video/bink_decoder.cpp morphos/stubs.cpp
+	src/video/bink_decoder.cpp morphos/stubs.cpp morphos/shell.cpp
 POTRACE = $(addprefix third_party/potrace/,curve.c trace.c decompose.c potracelib.c)
 
 OBJ = $(GAME:%.cpp=$(B)/%.o) $(ZLIB_C:%.cpp=$(B)/%.o) $(PLATFORM:%.cpp=$(B)/%.o) $(POTRACE:%.c=$(B)/%.o)

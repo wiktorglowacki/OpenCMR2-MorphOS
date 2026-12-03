@@ -29,7 +29,7 @@ What works
 - the menus, movies, stages, cars and HUD as with the OpenGL renderer on
   Linux; music, movie sound, engines and co-driver calls
 - keyboard and gamepads (SDL3), window or fullscreen (Alt+Enter)
-- opencmr2 --demo SECONDS: the attract demo at once, in a loop
+- opencmr2 DEMO 60 starts a one-minute demo; DEBUG shows Shell diagnostics
 
 Earlier measurements: a Finland stage (vsync off) at ~89 fps at 1280x720 on AmigaOne X5000
 (e5500 + Radeon X1950 Pro, fullscreen verified at 2560x1440) and ~95 fps

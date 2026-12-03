@@ -20,7 +20,7 @@ git archive --format=tar.gz --prefix=OpenCMR2-src/ -o "$stage/OpenCMR2-src.tar.g
     third_party/potrace third_party/stb third_party/tex-gyre-heros \
     cmake/embed_spirv.cmake res/opencmr2_icon.bmp res/opencmr2_256.png \
     tests/math_tables.cpp tests/stage_probe.cpp tools/gen_disk_layouts.py \
-    morphos/Makefile morphos/dist.sh morphos/install morphos/stubs.cpp \
+    morphos/Makefile morphos/dist.sh morphos/install morphos/stubs.cpp morphos/shell.cpp \
     morphos/bitfield_check.cpp morphos/gfx_smoke.cpp morphos/README-MorphOS.txt morphos/OpenCMR2.readme
 tar -xzf "$stage/OpenCMR2-src.tar.gz" -C "$tmp"
 cd "$tmp/OpenCMR2-src"

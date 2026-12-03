@@ -15,8 +15,14 @@
 int main(int argc, char **argv)
 {
     SDL_SetMainReady();
+#ifdef __MORPHOS__
+    int result = Platform_InitMorphOS();
+    if (result != 0)
+        return Platform_WasSetupCanceled() ? 0 : result;
+#else
     if (!Platform_Init(argc, argv))
         return Platform_WasSetupCanceled() ? 0 : 1;
+#endif
     Diagnostics::StartProfileFromEnvironment();
     unsigned int code = CMain::Initialize(Sys_GetCommandLine());
     Diagnostics::StopProfile();

@@ -617,8 +617,29 @@ void UpdateMenuShortcut(const std::string &settingsFile)
 
 bool Platform_Init(int argc, char **argv)
 {
+    PlatformOptions options;
+    std::string gameArgs;
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--data") && i + 1 < argc) {
+            options.dataDir = argv[++i];
+        } else if (!strcmp(argv[i], "--user-dir") && i + 1 < argc) {
+            options.userDir = argv[++i];
+        } else if (!strcmp(argv[i], "--demo") && i + 1 < argc) {
+            options.demoSeconds = argv[++i];
+        } else {
+            if (!gameArgs.empty())
+                gameArgs += ' ';
+            gameArgs += argv[i];
+        }
+    }
+    options.gameArgs = gameArgs.c_str();
+    return Platform_Init(options);
+}
+
+bool Platform_Init(const PlatformOptions &options)
+{
     s_dataDir.clear();
-    s_commandLine.clear();
+    s_commandLine = options.gameArgs;
     s_settings.clear();
 #ifdef __MORPHOS__
     for (const char *key : { "video.outline_fonts", "video.vector_flags", "video.vector_icons", "video.vector_maps" })
@@ -640,13 +661,8 @@ bool Platform_Init(int argc, char **argv)
         return false;
     }
 
-    std::string userDir;
-    for (int i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--user-dir") == 0 && i + 1 < argc)
-            userDir = argv[++i];
-    }
-    if (!userDir.empty()) {
-        s_userDir = WithSlash(userDir);
+    if (*options.userDir) {
+        s_userDir = WithSlash(options.userDir);
         if (!SDL_CreateDirectory(s_userDir.c_str())) {
             fprintf(stderr, "Cannot create user directory: %s\n", SDL_GetError());
             Platform_Shutdown();
@@ -671,20 +687,9 @@ bool Platform_Init(int argc, char **argv)
     }
     LoadSettings(settingsFile);
 
-    std::string dataDir;
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--data") == 0 && i + 1 < argc) {
-            dataDir = argv[++i];
-        } else if (strcmp(argv[i], "--user-dir") == 0 && i + 1 < argc) {
-            ++i;
-        } else if (strcmp(argv[i], "--demo") == 0 && i + 1 < argc) {
-            s_settings["demo.seconds"] = argv[++i];
-        } else {
-            if (!s_commandLine.empty())
-                s_commandLine += ' ';
-            s_commandLine += argv[i];
-        }
-    }
+    if (options.demoSeconds)
+        s_settings["demo.seconds"] = options.demoSeconds;
+    std::string dataDir = options.dataDir;
 
     std::vector<std::string> candidates;
     if (!dataDir.empty()) {
@@ -728,7 +733,7 @@ bool Platform_Init(int argc, char **argv)
     Sys_Log("user directory: %s", s_userDir.c_str());
     // Only for the player's own settings: tools and tests use --user-dir.
     const char *headless = SDL_getenv("OPENCMR2_HEADLESS");
-    if (userDir.empty() && (headless == NULL || *headless == '0'))
+    if (!*options.userDir && (headless == NULL || *headless == '0'))
         UpdateMenuShortcut(settingsFile);
     return true;
 }

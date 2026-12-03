@@ -4,8 +4,19 @@
 
 #include <SDL3/SDL.h>
 
+struct PlatformOptions {
+    const char *dataDir = "";
+    const char *userDir = "";
+    const char *demoSeconds = nullptr;
+    const char *gameArgs = "";
+};
+
 // Sets up SDL, the directories and settings. Returns false (after telling
 // the user) when setup is canceled or the game data cannot be found.
+#ifdef __MORPHOS__
+int Platform_InitMorphOS();
+#endif
+bool Platform_Init(const PlatformOptions &options);
 bool Platform_Init(int argc, char **argv);
 bool Platform_WasSetupCanceled(void);
 void Platform_Shutdown(void);

@@ -153,7 +153,11 @@ The Linux packages are built on Ubuntu 24.04 and need a distribution of
 similar age or newer. The macOS package is not signed: after extracting it,
 run `xattr -dr com.apple.quarantine OpenCMR2-macOS-arm64` once.
 
-Command-line options:
+On MorphOS, use Shell keywords such as `DATA "Work:Rally Data"`,
+`USERDIR "Work:Rally Saves"`, `DEMO 60`, `DEBUG` and `GAMEGAUGE`. Type `opencmr2 ?`
+to see the full template.
+
+Desktop command-line options for Linux, Windows and macOS:
 
 | Option | Description |
 | --- | --- |

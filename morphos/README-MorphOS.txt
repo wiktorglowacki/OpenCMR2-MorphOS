@@ -36,11 +36,11 @@ To install by hand instead:
     Copy CMR2:Game Work:Games/OpenCMR2/Data/Game ALL CLONE
 and the same for FrontEnd, Sounds, CountrySpecific and SetupRep. The folders
 of an installed PC copy work as well, and a data folder elsewhere too:
-    opencmr2 --data Work:CMR2
+    opencmr2 DATA Work:CMR2
 Game/DemoRuns, the replays of the attract mode's three rally demos, is not
 among the CD's folders: the PC installer unpacks it from its archive
 data1.cab. Without it the game plays normally, but the menu shows only the
-arcade demo (and --demo always the same race), after about 2 minutes
+arcade demo (and DEMO repeats that race), after about 2 minutes
 without input instead of 30 seconds. To get all four demos, copy
 Game/DemoRuns (six small .rpl files) from an installed PC copy, or unpack it
 from the CD with unshield (github.com/twogood/unshield) on another computer:
@@ -68,12 +68,21 @@ vector_icons and vector_maps default to 0: TinyGL has no shaders for the
 sharp ones).
 
 Start
+Double-click the opencmr2 icon in Ambient. The game opens its own window
+and writes diagnostics to opencmr2.log. To see the same diagnostics in a
+Shell, start the game with the DEBUG switch.
+
     cd Work:Games/OpenCMR2
     opencmr2
-    opencmr2 --demo 60
---demo SECONDS skips the logos and movies and runs the attract demo at
+    opencmr2 DEBUG DEMO 60
+DEMO SECONDS skips the logos and movies and runs the attract demo at
 once, in a loop; Esc quits, and so does the clock after SECONDS (0: no
 limit). A demo that runs to its end saves the settings, as the game does.
+
+DATA selects the drawer with the PC game files. USERDIR selects the drawer
+for settings, saves and the log. Quote drawer names containing spaces.
+GAMEGAUGE turns off vertical sync for the run. Type opencmr2 ? in Shell
+to see the argument template. Keywords are case-insensitive.
 
 Controls
 The arrow keys drive; Options, Controls lists every key (handbrake, gears,
