@@ -52,18 +52,31 @@ void Color(DWORD c, float out[4])
     out[3] = ((c >> 24) & 0xff) * k;
 }
 
-void Bytes(DWORD c, uint8_t *out)
+inline void Bytes(DWORD c, uint8_t *out)
 {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    uint32_t rgba = (c << 8) | (c >> 24);
+    memcpy(out, &rgba, 4);
+#else
     out[0] = (uint8_t)(c >> 16);
     out[1] = (uint8_t)(c >> 8);
     out[2] = (uint8_t)c;
     out[3] = (uint8_t)(c >> 24);
+#endif
 }
 
 void ToWords(const uint8_t *rgba, uint32_t *out, size_t n)
 {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    for (size_t i = 0; i < n; i++, rgba += 4) {
+        uint32_t w;
+        memcpy(&w, rgba, 4);
+        out[i] = (w >> 8) | (w << 24);
+    }
+#else
     for (size_t i = 0; i < n; i++, rgba += 4)
         out[i] = (uint32_t)rgba[3] << 24 | (uint32_t)rgba[0] << 16 | (uint32_t)rgba[1] << 8 | rgba[2];
+#endif
 }
 
 int Pow2(int v)
