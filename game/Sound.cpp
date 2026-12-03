@@ -11,6 +11,7 @@
 #include "InstallInfo.h"
 #include "GameInfo.h"
 #include "FileBuffer.h"
+#include "port/disk.h"
 
 SoundSlot *CSound::m_soundSlots[32];
 BOOL CSound::m_unk0x006e0eec;
@@ -235,6 +236,7 @@ static BOOL Wave_FindChunk(SysFile *file, DWORD id, DWORD start, DWORD end, Wave
     while (pos + 8 <= end) {
         if (Sys_SeekFile(file, pos, SYS_SEEK_SET) == 0xffffffff || Sys_ReadFile(file, header, 8) != 8)
             return FALSE;
+        Disk_SwapValues(header, 4, 2);
         if (header[0] == id) {
             pChunk->ckid = header[0];
             pChunk->cksize = header[1];
@@ -259,6 +261,7 @@ HRESULT ReadMMIO(SysFile *hmmioIn, WaveChunk *pckInRIFF, AudioWaveFormat **ppwfx
 
     if (Sys_SeekFile(hmmioIn, 0, SYS_SEEK_SET) != 0 || Sys_ReadFile(hmmioIn, riff, 12) != 12)
         return -1;
+    Disk_SwapValues(riff, 4, 3);
     if (riff[0] != MAKEFOURCC('R', 'I', 'F', 'F') || riff[2] != MAKEFOURCC('W', 'A', 'V', 'E'))
         return -1;
     pckInRIFF->ckid = riff[0];
@@ -275,11 +278,15 @@ HRESULT ReadMMIO(SysFile *hmmioIn, WaveChunk *pckInRIFF, AudioWaveFormat **ppwfx
     memset(&format, 0, sizeof(format));
     if (Sys_ReadFile(hmmioIn, &format, 16) != 16)
         return -1;
+    Disk_SwapValues(&format.wFormatTag, 2, 2);
+    Disk_SwapValues(&format.nSamplesPerSec, 4, 2);
+    Disk_SwapValues(&format.nBlockAlign, 2, 2);
 
     cbExtraBytes = 0;
     if (format.wFormatTag != AUDIO_WAVE_FORMAT_PCM && ckIn.cksize >= 18) {
         if (Sys_ReadFile(hmmioIn, &cbExtraBytes, sizeof(WORD)) != sizeof(WORD))
             return -1;
+        Disk_SwapValues(&cbExtraBytes, 2, 1);
     }
     *ppwfxInfo = (AudioWaveFormat *)new BYTE[sizeof(AudioWaveFormat) + cbExtraBytes];
     memcpy(*ppwfxInfo, &format, 16);
