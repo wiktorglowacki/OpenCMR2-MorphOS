@@ -193,6 +193,10 @@ void CGraphics::SetDefaults(void) {
 
 // FUNCTION: CMR2 0x004a78a0
 void CGraphics::RecreateGraphicsDeviceAndResources(unsigned int screenWidth, unsigned int screenHeight, unsigned int colourDepth, unsigned int param4, unsigned int param5) {
+    unsigned int oldWidth = g_pGraphics->resX;
+    unsigned int oldHeight = g_pGraphics->resY;
+    unsigned int oldDepth = g_pGraphics->depth;
+
     if (m_unk0x00520b7c == 0) {
         CSound::CloseMusicStreamAndClearPath(TRUE);
         EvictManagedTextureResources(); // TODO: UNFINISHED
@@ -205,6 +209,14 @@ void CGraphics::RecreateGraphicsDeviceAndResources(unsigned int screenWidth, uns
 
     if (CreateSelectedDisplayAndRenderDevice(screenWidth, screenHeight, colourDepth) != 0) {
         if (CreateDirect3DDevice(screenWidth, screenHeight, colourDepth) != 0) {
+            Mesh_ReuploadAll();
+            Scene_RestoreLights();
+            Sound_RestartMusicAfterDeviceCreation();
+        }
+    } else {
+        // Neither device took the new mode: put back the one that worked,
+        // so the window the game draws into matches its size again.
+        if (CreateSelectedDisplayAndRenderDevice(oldWidth, oldHeight, oldDepth) != 0) {
             Mesh_ReuploadAll();
             Scene_RestoreLights();
             Sound_RestartMusicAfterDeviceCreation();
