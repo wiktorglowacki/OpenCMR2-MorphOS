@@ -316,6 +316,8 @@ struct Executor : GfxExecutor {
     float laFlat[4] = {};
     int litMode = 0;                // 0 unset, 1 full, 2 flat
     uint32_t litFlatGen = 0;
+    float litFadeA = 1.0f, litFadeB = 0.0f;
+    bool fadeBlendActive = false;
     int fogKind = FOG_OFF;
     FogKey emulatedFog = { FOG_OFF, 0.0f, 1.0f, 0 };
     bool colorSum = false;
@@ -391,6 +393,7 @@ struct Executor : GfxExecutor {
         cachedViewGen = 0;
         cachedWorldScaleGen = 0;
         laGen = 0;
+        fadeBlendActive = false;
         clientTexUnit = -1;
         UseProgram(false);
         UnbindVbo();
@@ -483,7 +486,10 @@ struct Executor : GfxExecutor {
             " vec3 d = l0.xyz - (world * gl_Vertex).xyz; float dd = dot(d, d); float r = inversesqrt(max(dd, 1e-12));"
             " float att = step(dd, l0.w) / (l1.x + l1.y * dd * r + l1.z * dd);"
             " float ndl = max(dot((world * vec4(gl_Normal, 0.0)).xyz, d) * r, 0.0);"
-            " col = vec4(clamp(gl_Color.rgb + l2.rgb + att * (l3.rgb + ndl * l4.rgb), 0.0, 1.0), l4.a); }";
+            " vec3 ep = (gl_ModelViewMatrix * gl_Vertex).xyz;"
+            " float df = clamp(l2.w - length(ep) * l3.w, 0.0, 1.0);"
+            " df = df * df * (3.0 - 2.0 * df);"
+            " col = vec4(clamp(gl_Color.rgb + l2.rgb + att * (l3.rgb + ndl * l4.rgb), 0.0, 1.0), l4.a * df); }";
         static const char *fs =
             "uniform sampler2D t0; varying vec4 col; varying vec2 uv; void main() { gl_FragColor = texture2D(t0, uv) * col; }";
         GLuint p = glCreateProgram();
@@ -1049,6 +1055,7 @@ struct Executor : GfxExecutor {
 
     void ApplyRaster(const GfxDrawState &s)
     {
+        fadeBlendActive = false;
         RasterKey k = { s.alphaBlend, s.srcBlend, s.destBlend, s.alphaTest, s.alphaFunc, (int)(s.alphaRef & 0xff),
                         s.depthTest, s.depthTest && s.depthWrite, s.depthFunc, s.cull };
         if (!Changed(cache.raster, k))
@@ -1063,6 +1070,27 @@ struct Executor : GfxExecutor {
         Toggle(GL_CULL_FACE, k.cull != GFX_CULL_NONE);
         // CULL_CW removes Direct3D's front faces, CULL_CCW its back ones.
         glCullFace(k.cull == GFX_CULL_CW ? GL_FRONT : GL_BACK);
+    }
+
+    // Temporarily enable alpha blending (and a 1/255 alpha-test floor) for
+    // opaque horizon geometry dissolving into the sky/backdrop.
+    void SetFadeBlend(const GfxDrawState &s, bool on)
+    {
+        if (on) {
+            if (fadeBlendActive)
+                return;
+            fadeBlendActive = true;
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            if (s.alphaTest && (s.alphaRef & 0xff) > 1)
+                glAlphaFunc(CompareFunc(s.alphaFunc), 1.0f / 255.0f);
+            cache.raster.blend = -1;
+            cache.raster.alphaRef = -1;
+            lastRasterGen = 0;
+        } else if (fadeBlendActive) {
+            ApplyRaster(s);
+            lastRasterGen = s.rasterGen;
+        }
     }
 
     // Linear fog by depth, or by the factor in the vertices' specular alpha
@@ -1667,7 +1695,38 @@ struct Executor : GfxExecutor {
         return !s.normalizeNormals && laLitLightsOk && FlatShape(s);
     }
 
-    void LitUniforms(const GfxDrawState &s, const GfxLightState &ls)
+    void DistanceFadeParams(const GfxDrawState &s, bool active, float &a, float &b) const
+    {
+        if (active && target == NULL && s.fadeEnd > s.fadeStart) {
+            b = 1.0f / (s.fadeEnd - s.fadeStart);
+            a = s.fadeEnd * b;
+        } else {
+            a = 1.0f;
+            b = 0.0f;
+        }
+    }
+
+    static bool CanReachDistanceFade(const GfxDrawState &s, const float c[3], float halfDiag, float scale)
+    {
+        float w[3];
+        if (s.worldIdentity) {
+            w[0] = c[0];
+            w[1] = c[1];
+            w[2] = c[2];
+        } else {
+            const GfxMatrix &m = s.world;
+            w[0] = c[0] * m._11 + c[1] * m._21 + c[2] * m._31 + m._41;
+            w[1] = c[0] * m._12 + c[1] * m._22 + c[2] * m._32 + m._42;
+            w[2] = c[0] * m._13 + c[1] * m._23 + c[2] * m._33 + m._43;
+        }
+        const GfxMatrix &v = s.view;
+        const float ex = w[0] * v._11 + w[1] * v._21 + w[2] * v._31 + v._41;
+        const float ey = w[0] * v._12 + w[1] * v._22 + w[2] * v._32 + v._42;
+        const float ez = w[0] * v._13 + w[1] * v._23 + w[2] * v._33 + v._43;
+        return sqrtf(ex * ex + ey * ey + ez * ez) + halfDiag * scale > s.fadeStart;
+    }
+
+    void LitUniforms(const GfxDrawState &s, const GfxLightState &ls, bool fadeActive)
     {
         litMode = 1;
         float u[5][4] = {}, base[4];
@@ -1691,6 +1750,7 @@ struct Executor : GfxExecutor {
         }
         for (int c = 0; c < 3; c++)
             u[2][c] = (&ma.r)[c] * base[c];
+        DistanceFadeParams(s, fadeActive, u[2][3], u[3][3]);
         u[4][3] = std::clamp(md.a, 0.0f, 1.0f);
         if (Changed(litWorld, s.world))
             glUniformMatrix4fv(uWorld, 1, GL_FALSE, &s.world._11);
@@ -1702,18 +1762,22 @@ struct Executor : GfxExecutor {
     // Runs LitProgram with point attenuation forced off (step(dd, -1) == 0,
     // safe l1.x == 1) so FlatEmissive static VBOs stay on the GPU without
     // switching programs between near and far stage sectors.
-    void LitUniformsFlat(const GfxDrawState &s)
+    void LitUniformsFlat(const GfxDrawState &s, bool fadeActive)
     {
-        if (litMode == 2 && litFlatGen == s.lightGen)
+        float fa, fb;
+        DistanceFadeParams(s, fadeActive, fa, fb);
+        if (litMode == 2 && litFlatGen == s.lightGen && litFadeA == fa && litFadeB == fb)
             return;
         litMode = 2;
         litFlatGen = s.lightGen;
+        litFadeA = fa;
+        litFadeB = fb;
         static const float kInv255 = 1.0f / 255.0f;
         float u[5][4] = {
             { 0.0f, 0.0f, 0.0f, -1.0f },
             { 1.0f, 0.0f, 0.0f, 0.0f },
-            { laFlat[0] * kInv255, laFlat[1] * kInv255, laFlat[2] * kInv255, 0.0f },
-            { 0.0f, 0.0f, 0.0f, 0.0f },
+            { laFlat[0] * kInv255, laFlat[1] * kInv255, laFlat[2] * kInv255, fa },
+            { 0.0f, 0.0f, 0.0f, fb },
             { 0.0f, 0.0f, 0.0f, std::clamp(laFlat[3] * kInv255, 0.0f, 1.0f) }
         };
         for (int i = 0; i < 5; i++)
@@ -1930,28 +1994,43 @@ struct Executor : GfxExecutor {
         // CPU FlatEmissive loops when the draw can stream directly from its VBO.
         // Avoid glDrawArrays >= 1000 on VBOs (TinyGL caps non-indexed VBO draws),
         // and bind VBO pointers at offset 0 (rebasing indices for sliced draws).
+        const bool wantFade = target == NULL && !tl && s.fadeEnd > s.fadeStart;
         const uint32_t firstVertex = c.buffer != NULL ? c.firstVertexByte / (uint32_t)sizeof(StaticVertex) : 0;
         if (hasVBO && !tl && c.buffer != NULL && !needEmulatedFog && !fogCoord && !needSpec &&
             (c.firstIndex != ~0u ? (firstVertex + c.vertexCount <= 65536u) : (c.vertexCount < 1000))) {
             TglVertexBuffer *g = (TglVertexBuffer *)c.buffer->gpu;
             if (g == nullptr || g->version != c.buffer->version)
                 g = EnsureVertexBuffer(c.buffer);
+            bool boundsLoaded = false;
+            float center[3] = {}, halfDiag = 0.0f;
+            float wScale = 1.0f;
+            auto loadBounds = [&]() {
+                if (!boundsLoaded) {
+                    GetBufferBounds(c.buffer, g, c.firstVertexByte, c.vertexCount, center, halfDiag);
+                    wScale = WorldScale(s);
+                    boundsLoaded = true;
+                }
+            };
             bool full = false;
             if (emissive) {
                 if (*mode == 'c') {
                     full = true;
                 } else if (hasPointLight) {
-                    float center[3], halfDiag;
-                    GetBufferBounds(c.buffer, g, c.firstVertexByte, c.vertexCount, center, halfDiag);
-                    full = NearPointLightSphere(s, ls, center, halfDiag, WorldScale(s));
+                    loadBounds();
+                    full = NearPointLightSphere(s, ls, center, halfDiag, wScale);
                 }
+            }
+            bool inFade = false;
+            if (wantFade) {
+                loadBounds();
+                inFade = CanReachDistanceFade(s, center, halfDiag, wScale);
             }
             const bool hasFlat = !full && emissive && laHasFlat;
             const bool glslFull = full && *mode != 'c' && LitShape(s);
-            const bool flatNoop = hasFlat && laFlat[0] == 0.0f && laFlat[1] == 0.0f && laFlat[2] == 0.0f &&
+            const bool flatNoop = !inFade && hasFlat && laFlat[0] == 0.0f && laFlat[1] == 0.0f && laFlat[2] == 0.0f &&
                                   laFlat[3] >= 255.0f && g->opaqueAlpha;
             const bool glslFlat = hasFlat && !flatNoop && *mode != 'c' && FlatShape(s);
-            if ((!full || glslFull) && (!hasFlat || flatNoop || glslFlat)) {
+            if ((!full || glslFull) && (!hasFlat || flatNoop || glslFlat) && (!inFade || glslFull || glslFlat)) {
                 const bool cpu = full || hasFlat;
                 if (changed || cpu != cpuLighting || (emissive && !cpu) != pointsOff) {
                     cpuLighting = cpu;
@@ -1962,9 +2041,10 @@ struct Executor : GfxExecutor {
                 const bool glsl = glslFull || glslFlat;
                 UseProgram(glsl);
                 if (glslFull)
-                    LitUniforms(s, ls);
+                    LitUniforms(s, ls, inFade);
                 else if (glslFlat)
-                    LitUniformsFlat(s);
+                    LitUniformsFlat(s, inFade);
+                SetFadeBlend(s, inFade && !s.alphaBlend);
                 if (fogUnit2)
                     FogUnit2(false);
                 SetArray(0, GL_SECONDARY_COLOR_ARRAY, false);
@@ -2139,7 +2219,7 @@ struct Executor : GfxExecutor {
         const bool glsl = full && *mode != 'c' && LitShape(s);
         UseProgram(glsl);
         if (glsl)
-            LitUniforms(s, ls);
+            LitUniforms(s, ls, wantFade);
         else if (full)
             LightVertices(s, ls, (const GfxVertex *)base, c.vertexCount, dst);
         else if (cpu) {
@@ -2151,6 +2231,39 @@ struct Executor : GfxExecutor {
                 col[3] = flatAlpha;
             }
         }
+        bool cpuFaded = false;
+        const bool alphaUsesDiffuse =
+            (!s.lighting || cpu || (s.colorVertex && s.diffuseSource == GFX_MCS_COLOR1)) &&
+            (s.stages[0].colorOp == GFX_TOP_DISABLE ||
+             !(s.stages[0].alphaOp == GFX_TOP_SELECTARG1 && s.stages[0].alphaArg1 == GFX_TA_TEXTURE));
+        if (wantFade && !glsl && alphaUsesDiffuse) {
+            float wv[16];
+            if (s.worldIdentity) {
+                memcpy(wv, &s.view, sizeof(wv));
+            } else {
+                const float *pa = &s.world._11, *pb = &s.view._11;
+                for (int r = 0; r < 4; r++)
+                    for (int col = 0; col < 3; col++)
+                        wv[r * 4 + col] = pa[r * 4] * pb[col] + pa[r * 4 + 1] * pb[4 + col] +
+                                          pa[r * 4 + 2] * pb[8 + col] + pa[r * 4 + 3] * pb[12 + col];
+            }
+            const float invRange = 1.0f / (s.fadeEnd - s.fadeStart);
+            const float fadeA = s.fadeEnd * invRange;
+            for (uint32_t i = 0; i < c.vertexCount; i++) {
+                const float x = dst[i].pos[0], y = dst[i].pos[1], z = dst[i].pos[2];
+                const float ex = x * wv[0] + y * wv[4] + z * wv[8] + wv[12];
+                const float ey = x * wv[1] + y * wv[5] + z * wv[9] + wv[13];
+                const float ez = x * wv[2] + y * wv[6] + z * wv[10] + wv[14];
+                const float dist = sqrtf(ex * ex + ey * ey + ez * ez);
+                if (dist > s.fadeStart) {
+                    float df = std::clamp(fadeA - dist * invRange, 0.0f, 1.0f);
+                    df = df * df * (3.0f - 2.0f * df);
+                    dst[i].color[3] = (uint8_t)(dst[i].color[3] * df + 0.5f);
+                    cpuFaded = true;
+                }
+            }
+        }
+        SetFadeBlend(s, (wantFade && (glsl || cpuFaded)) && !s.alphaBlend);
         const GLsizei stride = sizeof(Vertex);
         const bool needReflect = !tl && ((cache.stage[0].env.kind > 0 && cache.stage[0].env.reflect) ||
                                          (cache.stage[1].env.kind > 0 && cache.stage[1].env.reflect));
@@ -2204,7 +2317,7 @@ struct Executor : GfxExecutor {
                 Clear(c);
             else if (c.type == GFX_CMD_DRAW)
                 Draw(frame, c);
-            // GFX_CMD_BACKDROP: distance fade is not implemented on TinyGL.
+            // GFX_CMD_BACKDROP: TinyGL fades horizon geometry via back-buffer alpha blending.
         }
         UnbindVbo();
         SetTarget(NULL);
