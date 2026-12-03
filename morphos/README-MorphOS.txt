@@ -1,7 +1,7 @@
-OpenCMR2 for MorphOS
+OpenCMR2-MorphOS 1.0
 ====================
 
-OpenCMR2 1.7.0 for MorphOS
+Based on upstream OpenCMR2 1.7.0.
 
 Colin McRae Rally 2.0 (Codemasters, 2000) on MorphOS: OpenCMR2
 (github.com/pablocpas/OpenCMR2), the decompiled PC game with an SDL3 port
@@ -32,7 +32,7 @@ Double-click OpenCMR2.install. Novice installs to Work:Games/OpenCMR2.
 Average and Expert can choose a destination. With the CMR2: CD mounted, the
 installer also copies the five data folders.
 To install by hand instead:
-    lha x OpenCMR2-MorphOS-1.7.0-<date>.lha Work:Games/
+    lha x OpenCMR2-MorphOS-1.0.lha Work:Games/
     Copy CMR2:Game Work:Games/OpenCMR2/Data/Game ALL CLONE
 and the same for FrontEnd, Sounds, CountrySpecific and SetupRep. The folders
 of an installed PC copy work as well, and a data folder elsewhere too:

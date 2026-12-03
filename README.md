@@ -2,9 +2,10 @@
   <img src="docs/logo.jpeg" width="320" alt="OpenCMR2 logo">
 </p>
 
-# OpenCMR2 for MorphOS
+# OpenCMR2-MorphOS 1.0
 
-This fork ports OpenCMR2 1.7.0 to big-endian PowerPC using SDL3 and TinyGL.
+OpenCMR2-MorphOS 1.0 is based on upstream OpenCMR2 1.7.0. It uses SDL3
+and TinyGL on big-endian PowerPC.
 You need MorphOS 3.20 or later, a TinyGL-supported graphics card, the SDL3
 runtime and your own copy of Colin McRae Rally 2.0 for PC. The MorphOS build
 supports single-player racing. See the [MorphOS guide](morphos/README-MorphOS.txt)
@@ -25,7 +26,7 @@ make -f morphos/Makefile check all
 
 The executable is `build/mos/opencmr2`. Packaging requires Git, GNU Make,
 CMake and the Unix `lha` archiver. It rebuilds from committed sources and
-writes the installer archive and its Aminet readme to `build/dist/`.
+writes `OpenCMR2-MorphOS-1.0.lha` and its Aminet readme to `build/dist/`.
 
 ## Upstream OpenCMR2
 

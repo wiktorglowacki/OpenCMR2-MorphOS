@@ -2,6 +2,9 @@
 
 #include "platform/platform.h"
 #include "platform/testing.h"
+#ifdef __MORPHOS__
+#include "platform/morphos_version.h"
+#endif
 #include "port/sys.h"
 #include "port/gfx.h"
 
@@ -649,7 +652,11 @@ bool Platform_Init(const PlatformOptions &options)
     s_setupCanceled = false;
     // The identifier names the window for the desktop (the Wayland app ID,
     // matching a future .desktop file) and the game's audio streams.
+#ifdef __MORPHOS__
+    SDL_SetAppMetadata(OPENCMR2_MORPHOS_NAME, OPENCMR2_MORPHOS_VERSION, "io.github.wiktorglowacki.OpenCMR2-MorphOS");
+#else
     SDL_SetAppMetadata("OpenCMR2", NULL, "io.github.pablocpas.OpenCMR2");
+#endif
 #ifdef __ANDROID__
     // The game keeps text input on for its whole run, which on a phone would
     // keep the on-screen keyboard open. Back is the game's Escape (GameActivity).

@@ -1,10 +1,12 @@
 // MorphOS: no SDL_GPU, no menu shortcut, no network play.
 #include "render/gfx_internal.h"
 #include "platform/platform.h"
+#include "platform/morphos_version.h"
 #include "port/net.h"
 
 extern "C" int __stack = 4 * 1024 * 1024;
-__attribute__((used)) static const char s_version[] = "$VER: opencmr2 1.7.0 (16.11.2026) MorphOS";
+__attribute__((used)) static const char s_version[] =
+    "$VER: " OPENCMR2_MORPHOS_NAME " " OPENCMR2_MORPHOS_VERSION " (03.12.2026)";
 
 GfxExecutor *Gfx_CreateGpuExecutor(void) { return Gfx_CreateNullExecutor(); }
 bool Gfx_GpuIsAvailable(void) { return false; }

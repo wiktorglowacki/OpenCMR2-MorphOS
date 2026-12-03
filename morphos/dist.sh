@@ -9,7 +9,8 @@ mkdir -p "$D"
 tmp=$(mktemp -d "$D/package.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-N=OpenCMR2-MorphOS-1.7.0-$(date +%Y%m%d)
+version=$(awk '$1 == "Version:" {print $2}' morphos/OpenCMR2.readme)
+N=OpenCMR2-MorphOS-$version
 stage=$tmp/stage/OpenCMR2
 mkdir -p "$stage"
 git archive --format=tar.gz --prefix=OpenCMR2-src/ -o "$stage/OpenCMR2-src.tar.gz" HEAD \
@@ -28,6 +29,12 @@ set -- -f morphos/Makefile
 if [ -f "$root/morphos/local.mk" ]; then set -- "$@" -f "$root/morphos/local.mk"; fi
 make "$@" -j"${J:-4}" build/mos/opencmr2
 make "$@" STRIPPED="$stage/opencmr2" strip
+grep -aFq "\$VER: OpenCMR2-MorphOS $version (" "$stage/opencmr2" &&
+grep -Fq "\$VER: OpenCMR2.install $version (" morphos/install/OpenCMR2.install &&
+grep -Fxq "(set #app-version \"$version\")" morphos/install/OpenCMR2.install || {
+    echo "MorphOS release versions disagree." >&2
+    exit 1
+}
 cp morphos/README-MorphOS.txt LICENSE morphos/install/* "$stage/"
 (cd "$tmp/stage" && lha aq "$tmp/$N.lha" OpenCMR2)
 lha tq "$tmp/$N.lha"

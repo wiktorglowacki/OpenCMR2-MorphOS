@@ -1,4 +1,4 @@
-; $VER: OpenCMR2.install 1.7.0 (16.11.2026)
+; $VER: OpenCMR2.install 1.0 (03.12.2026)
 ; MorphOS installer for OpenCMR2.
 ;
 ; NOVICE installs to the default drawer without choosing a drawer. AVERAGE and EXPERT
@@ -7,8 +7,8 @@
 ; The program, icon and docs sit beside this script: unpack the archive, then
 ; double-click OpenCMR2.install (or run MOSSYS:C/Installer OpenCMR2.install).
 
-(set @app-name "OpenCMR2")
-(set #app-version "1.7.0")
+(set @app-name "OpenCMR2-MorphOS")
+(set #app-version "1.0")
 (set #min-major 3)
 (set #min-revision 20)
 
@@ -21,19 +21,19 @@
 
 (set #morphos (getversion "MORPHOS" (resident)))
 (if (< #morphos (+ (* #min-major 65536) #min-revision))
-  (abort (cat "OpenCMR2 " #app-version " needs MorphOS "
+  (abort (cat @app-name " " #app-version " needs MorphOS "
               #min-major "." #min-revision " or newer.\n\n"
               "This system reports MorphOS "
               (/ #morphos 65536) "." (BITAND #morphos 65535) ".")))
 
-(welcome (cat "OpenCMR2 " #app-version " for MorphOS\n\n"
+(welcome (cat @app-name " " #app-version "\n\n"
               "Play Colin McRae Rally 2.0 on MorphOS with SDL3 and TinyGL.\n\n"
               "The installer copies the program and about 600 MB of game data from your original PC CD."))
 (set #parent "Work:Games")
 (if (> @user-level 0)
   (set #parent
     (askdir
-      (prompt "Where should OpenCMR2 be installed?")
+      (prompt (cat "Where should " @app-name " be installed?"))
       (help "Work:Games is the usual place for games.  The installer creates an OpenCMR2 drawer in the drawer you choose.")
       (default #parent)
       (newpath))))
@@ -97,7 +97,7 @@
            (tackon #dest "Data") "."))))
 
 (complete 100)
-(exit (cat "OpenCMR2 " #app-version " is installed in " #dest ".\n\n"
+(exit (cat @app-name " " #app-version " is installed in " #dest ".\n\n"
            "Double-click the opencmr2 icon to play. "
            "If the data is missing, mount the PC CD and run the installer again.\n\n"
            "On first launch the game creates opencmr2.ini. "
