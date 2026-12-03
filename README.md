@@ -4,14 +4,45 @@
 
 # OpenCMR2-MorphOS 1.0
 
-OpenCMR2-MorphOS 1.0 is based on upstream OpenCMR2 1.7.0. It uses SDL3
-and TinyGL on big-endian PowerPC.
-You need MorphOS 3.20 or later, a TinyGL-supported graphics card, the SDL3
-runtime and your own copy of Colin McRae Rally 2.0 for PC. The MorphOS build
-supports single-player racing. See the [MorphOS guide](morphos/README-MorphOS.txt)
-for installation, game data, controls and settings.
+Play **Colin McRae Rally 2.0** on MorphOS with the original PC game data.
+This PowerPC port is based on upstream **OpenCMR2 1.7.0** and uses SDL3
+and TinyGL. It supports single-player racing, replays and saved games.
 
-### Build for MorphOS
+## Install on MorphOS
+
+You need MorphOS 3.20 or later, a graphics card supported by TinyGL,
+SDL3 Libraries 3.4.x and about 600 MB for the original PC game data.
+
+1. Extract `OpenCMR2-MorphOS-1.0.lha` and double-click `OpenCMR2.install` in Ambient.
+2. Install the game in `Work:Games/OpenCMR2` or choose another destination.
+   Supply the PC game data from the CD or select a drawer containing the
+   installed PC data when the installer asks.
+3. Open the installed drawer and double-click `opencmr2`. Only the game
+   window opens. The game writes its log to `PROGDIR:opencmr2.log`.
+
+## Start from Shell
+
+To run a one-minute demo and print diagnostics in the same Shell:
+
+```text
+CD Work:Games/OpenCMR2
+opencmr2 DEMO 60 DEBUG
+```
+
+Type `opencmr2 ?` to see the native argument template:
+
+```text
+DATA/K,USERDIR/K,DEMO/K/N,DEBUG/S,GAMEGAUGE/S
+```
+
+Type the keyword itself, for example `DEMO 60` or `DEMO=60`.
+In the template, `/K` marks a keyword, `/N` a numeric value and `/S` a switch.
+Use `DATA "Work:Rally Data"` to select the game data drawer and
+`USERDIR "Work:Rally Saves"` to select the drawer for saves, settings and logs.
+The [MorphOS guide](morphos/README-MorphOS.txt) covers controls, CD editions
+and manual installation.
+
+## Cross-build for MorphOS
 
 From the root of this fork, set `GG` to the cross-toolchain directory that
 contains `bin/ppc-morphos-g++`. Set `SDL3` to the MorphOS SDL3 SDK directory
@@ -29,6 +60,8 @@ CMake and the Unix `lha` archiver. It rebuilds from committed sources and
 writes `OpenCMR2-MorphOS-1.0.lha` and its Aminet readme to `build/dist/`.
 
 ## Upstream OpenCMR2
+
+The sections below describe the upstream desktop and Android versions.
 
 OpenCMR2 is a work-in-progress native port of **Colin McRae Rally 2.0** (PC, 2000)
 to modern platforms, built on the [CMR2Decomp](https://github.com/pablocpas/CMR2Decomp)
@@ -153,10 +186,6 @@ system shortcuts cannot be mapped by the app.
 The Linux packages are built on Ubuntu 24.04 and need a distribution of
 similar age or newer. The macOS package is not signed: after extracting it,
 run `xattr -dr com.apple.quarantine OpenCMR2-macOS-arm64` once.
-
-On MorphOS, use Shell keywords such as `DATA "Work:Rally Data"`,
-`USERDIR "Work:Rally Saves"`, `DEMO 60`, `DEBUG` and `GAMEGAUGE`. Type `opencmr2 ?`
-to see the full template.
 
 Desktop command-line options for Linux, Windows and macOS:
 
@@ -330,6 +359,7 @@ The full index is in [docs/README.md](docs/README.md).
 
 ## Credits
 
+* Vic Tor for the MorphOS port
 * [CMR2Decomp](https://github.com/pablocpas/CMR2Decomp), the decompilation
   this port is built on
 * Silent, for [SilentPatch](https://cookieplmonster.github.io/mods/colin-mcrae-rally-2/),
