@@ -2765,7 +2765,7 @@ void GameMenus_DrawTextRow(int x, int y, char *pText, ...)
 }
 
 // GLOBAL: CMR2 0x00519ed4
-DWORD g_menuHighlightColour = 0xbfae8072;
+DWORD g_menuHighlightColour = PORT_LE32(0xbfae8072);
 
 void *RallyData_GetAssignedCategoryRecord(unsigned int param1);
 BYTE Graphics_IsRegisteredTimerRunning(BYTE *p);

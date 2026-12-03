@@ -5091,7 +5091,7 @@ void CarPart_SmoothSteeringOffset(void)
             target = g_unk0x00590b10[index] - step;
     }
     g_unk0x00590b10[index] = target;
-    *(short *)&g_unk0x00590c68 = (short)(int)FTOI(__int64, X87S_MUL((double)target, g_fixedRadiansToAngle12));
+    PORT_LOW(short, g_unk0x00590c68) = (short)(int)FTOI(__int64, X87S_MUL((double)target, g_fixedRadiansToAngle12));
 }
 
 BYTE Car_GetDrawnFlag(int index);
@@ -7247,7 +7247,7 @@ void CarDamage_ApplyCollisionDeformImpulse(Car *pCar, int *param_2, FixVector *p
             g_stageDeformStrength = FixMul(g_stageDeformStrength, g_unk0x0051bfa0[param_5 & 0xff]);
             if (g_stageDeformStrength > 0x10000)
                 g_stageDeformStrength = 0x10000;
-            *(BYTE *)&g_stageDeformMode = param_5;
+            PORT_LOW(BYTE, g_stageDeformMode) = param_5;
             g_stageDeformImpact.x = pCar->pWorld->right.y;
             g_stageDeformImpact.y = pCar->pWorld->up.y;
             g_stageDeformImpact.z = pCar->pWorld->forward.y;
@@ -9291,12 +9291,7 @@ void StageWeather_InitParticleAndLightState(void)
     g_precipitation.quad.v[2].colour = 0x1e969696;
     g_precipitation.quad.v[1].specular = 0xff000000;
     g_precipitation.quad.v[1].colour = 0x1e969696;
-    // The original packs RGB using overlapping DWORD reads, masking each
-    // channel before shifting. Keep room for the read at byte offset two.
-    g_precipitation.quad.v[0].colour =
-        (((*(int *)(particleColour + 0) & 0xff) << 8 |
-          (*(int *)(particleColour + 1) & 0xff)) << 8) |
-          (*(int *)(particleColour + 2) & 0xff);
+    g_precipitation.quad.v[0].colour = (particleColour[0] << 8 | particleColour[1]) << 8 | particleColour[2];
     g_snowBillboard.top = -0x2666;
     g_snowBillboard.left = 0x2666;
     g_snowBillboard.bottom = 0x2666;

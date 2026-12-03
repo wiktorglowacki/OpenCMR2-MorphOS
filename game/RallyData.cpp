@@ -1751,7 +1751,7 @@ void RallyData_FillStageSplitEditorRows(Menu *param_1, int param_2, char param_3
 
     RallyData_RebuildDistinctValueList();
     count = RallyData_GetDistinctValueCount();
-    pSplits = (short *)RallyData_GetDistinctValueList();
+    pSplits = (short *)RallyData_GetDistinctValueList() + PORT_BIG_ENDIAN;
     RallyData_SetDriverPairingStateValues(0, 0);
     pMenu = FrontendMenu_GetAlternateRallyStageSelection();
     pMenu->items[0].id = 0x156;
@@ -2606,7 +2606,7 @@ extern double g_minus65536;
 extern BYTE g_gapTextColour[4];
 
 // GLOBAL: CMR2 0x005170bc
-unsigned int g_stageHudPanelColour = 0x96dcbebc;
+unsigned int g_stageHudPanelColour = PORT_LE32(0x96dcbebc);
 // GLOBAL: CMR2 0x005170c4
 unsigned int g_stageHudTextColour = 0xffffffff;
 // GLOBAL: CMR2 0x005170e8
@@ -2668,7 +2668,7 @@ extern unsigned int g_stageResultTextColour;
 extern unsigned int g_stageResultPanelColour;
 
 // GLOBAL: CMR2 0x005170d8
-unsigned int g_unk0x005170d8 = 0x96ff9265;
+unsigned int g_unk0x005170d8 = PORT_LE32(0x96ff9265);
 // GLOBAL: CMR2 0x00517df0
 char g_strOneDigit[] = "%1d";
 
@@ -3060,9 +3060,9 @@ int g_lastSplitGroup;
 // GLOBAL: CMR2 0x00537068
 int g_stageDefaultTargetTime;
 // GLOBAL: CMR2 0x0051709c
-unsigned int g_unk0x0051709c = 0xffa4fa2e;
+unsigned int g_unk0x0051709c = PORT_LE32(0xffa4fa2e);
 // GLOBAL: CMR2 0x005170a0
-unsigned int g_unk0x005170a0 = 0xff00008a;
+unsigned int g_unk0x005170a0 = PORT_LE32(0xff00008a);
 // GLOBAL: CMR2 0x005170e0
 unsigned int g_unk0x005170e0[2] = {0x00ffffff, 0x00ffffff};
 
@@ -3222,9 +3222,9 @@ StageLeaderBlock g_stageLeader;
 int g_stageLeaderTime;
 
 // GLOBAL: CMR2 0x005170d0
-unsigned int g_stageResultTextColour = 0xb4ffffff;
+unsigned int g_stageResultTextColour = PORT_LE32(0xb4ffffff);
 // GLOBAL: CMR2 0x005170d4
-unsigned int g_stageResultPanelColour = 0x96dcbebc;
+unsigned int g_stageResultPanelColour = PORT_LE32(0x96dcbebc);
 
 // Renders each stage result row, including the player's, record and network
 // result variants. A qualifying player has no second row.
@@ -4020,7 +4020,7 @@ void RallyData_LoadCurrentRallyWeatherTextures(void)
     int stage;
     int index;
 
-    *(BYTE *)&g_weatherMaps.count = 0;
+    PORT_LOW(BYTE, g_weatherMaps.count) = 0;
     for (i = 0; i < 5; i++) {
         g_weatherMaps.maps[i] = NULL;
         g_weatherMaps.rects[i * 2] = 0;
@@ -4028,9 +4028,9 @@ void RallyData_LoadCurrentRallyWeatherTextures(void)
     }
     stage = (BYTE)RallyDataStageIndex() >> 2;
     if (stage < 2)
-        *(BYTE *)&g_weatherMaps.count = 4;
+        PORT_LOW(BYTE, g_weatherMaps.count) = 4;
     else
-        *(BYTE *)&g_weatherMaps.count = RallyDataCountryIndex() % 2 ? 3 : 2;
+        PORT_LOW(BYTE, g_weatherMaps.count) = RallyDataCountryIndex() % 2 ? 3 : 2;
     for (i = 0; i < 4; i++) {
         if (i < (int)(g_weatherMaps.count & 0xff)) {
             g_weatherMaps.slots[i] = (BYTE)(stage * 4 + i);
@@ -4634,8 +4634,8 @@ void RallyData_RunChallengeLoadingScreen(int param1, char param2)
     MenuScreen_Begin();
     rect[0] = 0;
     rect[1] = 0;
-    rect[2] = *(short *)g_pGraphics;
-    rect[3] = *(short *)((BYTE *)g_pGraphics + 4);
+    rect[2] = (short)g_pGraphics->resX;
+    rect[3] = (short)g_pGraphics->resY;
     if (RallyData_ShouldEndStageEarly() == 0 && param2 == 0) {
         CGraphics::SetClearColour(1, 0x9c, 0xb4, 0xac);
         i = 3;
@@ -5994,8 +5994,8 @@ void RallyData_DrawProjectedChallengeScene(int param1, int param2)
 
     rect[0] = 0;
     rect[1] = 0;
-    rect[2] = *(short *)g_pGraphics;
-    rect[3] = *(short *)((BYTE *)g_pGraphics + 4);
+    rect[2] = (short)g_pGraphics->resX;
+    rect[3] = (short)g_pGraphics->resY;
     CGraphics::SetProjection(0x25645, 0x4326e, 0xfa0000, 0x10000);
     CGraphics::ClearTarget();
     CGraphics::ClearZBuffer();
@@ -6875,9 +6875,9 @@ storeSplitColour:
 
 // Two packed colours (blue-ish and red) used as the base of the split panel.
 // GLOBAL: CMR2 0x005270ec
-int g_unk0x005270ec = 0xff005cf3;
+int g_unk0x005270ec = PORT_LE32(0xff005cf3);
 // GLOBAL: CMR2 0x005270f0
-int g_unk0x005270f0 = 0xff0000ff;
+int g_unk0x005270f0 = PORT_LE32(0xff0000ff);
 
 // 0x50-byte entry of 0x82c6c8 as seen by the per-car split draw: source and
 // destination rects plus the shared easing value at 0x1c.
@@ -6957,9 +6957,9 @@ extern BYTE g_unk0x0082ca18;
 
 // Two packed HUD colours (grey with alpha) used by the split panel.
 // GLOBAL: CMR2 0x005270fc
-int g_unk0x005270fc = 0xff4f4f4f;
+int g_unk0x005270fc = PORT_LE32(0xff4f4f4f);
 // GLOBAL: CMR2 0x00527100
-int g_unk0x00527100 = 0x804f4f4f;
+int g_unk0x00527100 = PORT_LE32(0x804f4f4f);
 // Per-rally accent colours indexed by RallyDataCountryIndex().
 // GLOBAL: CMR2 0x00527104
 BYTE g_rallyAccentColours[0x138] = {
@@ -7095,8 +7095,7 @@ void RallyData_DrawCarSplitTimesPanel(int param1)
                              g_unk0x0082ca20[g_optionSlotTextureSets[i]], 1, 0, NULL, NULL, colour, 8);
             }
             x += 0x1e;
-            // the original reads the count as a masked dword here (byte everywhere else)
-            if (i != (*(int *)&g_unk0x0082ca18 & 0xff) - 1) {
+            if (i != g_unk0x0082ca18 - 1) {
                 rect[0] = (short)x;
                 rect[1] = (short)y;
                 OptionMenu_TransformHudPointToScreen(pEntry, &rect[0], &rect[1]);
@@ -7905,7 +7904,7 @@ void RallyData_DrawHeadToHeadDriverCaption(int bottom, int player)
     if (RallyData_IsHeadToHeadRaceMode() != 0 && player != 0)
         return;
     if (CGameInfo::GetConfiguredGameMode() == 4) {
-        if (RallyData_GetUsableRecordCategory(*(BYTE *)RallyData_GetRoundEntry() & 0x1f) == -1)
+        if (RallyData_GetUsableRecordCategory(*RallyData_GetRoundEntry() & 0x1f) == -1)
             Knockout_GetCarNameForSide((KnockoutMatch *)RallyData_GetRoundEntry(), 0);
         else
             Knockout_GetDriverNameForSide((KnockoutMatch *)RallyData_GetRoundEntry(), 0);

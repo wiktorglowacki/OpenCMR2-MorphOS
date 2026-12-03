@@ -7,22 +7,38 @@
 
 // Arcade records (thirdLoop): a 3-bit level and a 6-bit score.
 struct RecordScoreBits {
+#if PORT_BIG_ENDIAN
+    unsigned rest : 16;
+    unsigned score : 6;
+    unsigned level : 3;
+    unsigned automatic : 1;
+    unsigned car : 6;
+#else
     unsigned car : 6;
     unsigned automatic : 1;
     unsigned level : 3;
     unsigned score : 6;
     unsigned rest : 16;
+#endif
 };
 #define SCORE_BITS(pRecord) (*(RecordScoreBits *)&(pRecord)->flags)
 
 // Records with a 7-bit score and a 4-bit level (firstLoop,
 // FrontendRecords_InsertStageCategoryRecord).
 struct RecordLevelBits {
+#if PORT_BIG_ENDIAN
+    unsigned rest : 14;
+    unsigned level : 4;
+    unsigned score : 7;
+    unsigned automatic : 1;
+    unsigned car : 6;
+#else
     unsigned car : 6;
     unsigned automatic : 1;
     unsigned score : 7;
     unsigned level : 4;
     unsigned rest : 14;
+#endif
 };
 #define LEVEL_BITS(pRecord) (*(RecordLevelBits *)&(pRecord)->flags)
 

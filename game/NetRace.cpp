@@ -472,9 +472,9 @@ void NetRace_DrawPlayerFlashOverlay(unsigned int player, short *pRect, int check
             alpha = g_unk0x0053a06c[view] * 0xff >> 16;
             if (alpha > 0xff)
                 alpha |= 0xff;
-            colour[0] = ((BYTE *)&g_unk0x0053a00c[player & 0xff])[0];
-            colour[1] = ((BYTE *)&g_unk0x0053a00c[player & 0xff])[1];
-            colour[2] = ((BYTE *)&g_unk0x0053a00c[player & 0xff])[2];
+            colour[0] = PORT_BYTE(g_unk0x0053a00c[player & 0xff], 0);
+            colour[1] = PORT_BYTE(g_unk0x0053a00c[player & 0xff], 1);
+            colour[2] = PORT_BYTE(g_unk0x0053a00c[player & 0xff], 2);
             colour[3] = (BYTE)alpha;
             Sprite_FillRect(&g_pGraphics->field309_0x150, pRect, colour, g_unk0x0053a20c[view]);
         }
@@ -676,9 +676,31 @@ struct NetCarPacket {
     unsigned short posX;           // 0x08 position in its sector
     unsigned short posZ;           // 0x0a
     short sector;                  // 0x0c
+#if PORT_BIG_ENDIAN
+    unsigned short heightDelta : 8;
+    unsigned short height : 8;
+#else
     unsigned short height : 8;     // 0x0e suspension height
     unsigned short heightDelta : 8;
+#endif
     unsigned short axes[2];        // 0x10 right and forward axes: heading | elevation << 8
+#if PORT_BIG_ENDIAN
+    unsigned short angVelY : 8;
+    unsigned short angVelX : 8;
+    unsigned short progress : 6;
+    unsigned short flagB54 : 1;
+    unsigned short flagB35 : 1;
+    unsigned short angVelZ : 8;
+    unsigned short pad18 : 6;
+    unsigned short node : 10;
+    unsigned short stageBehind : 1;
+    unsigned short stage : 4;
+    unsigned short menuOpen : 1;
+    unsigned short shaking : 1;
+    unsigned short flagC00 : 1;
+    unsigned short steerFollow : 1;
+    unsigned short steer : 7;
+#else
     unsigned short angVelX : 8;    // 0x14 angular velocity, signed bytes
     unsigned short angVelY : 8;
     unsigned short angVelZ : 8;    // 0x16
@@ -694,6 +716,7 @@ struct NetCarPacket {
     unsigned short menuOpen : 1;
     unsigned short stage : 4;
     unsigned short stageBehind : 1;
+#endif
     unsigned short field_0x1c;     // 0x1c
 };
 #define g_localCarPacket (*(NetCarPacket *)&g_localCarStats)

@@ -139,7 +139,7 @@ void FrontendDraw_DrawStageTimes(int unused)
     }
 
     pBoard = NetworkLeaderboard_GetPublishedBoard();
-    Font_DrawText(1, CFrontend::GetTextString(0x201), (int)rectB[2] / 2 + *(int *)rectB,
+    Font_DrawText(1, CFrontend::GetTextString(0x201), (int)rectB[2] / 2 + rectB[0],
                   (int)(g_pGraphics->resY * 100) / 0x1e0, (int *)g_colourText0x0052496c, 10);
     if (pBoard != NULL) {
         for (i = 0, p = (char *)(pBoard + 4); i < 10; i++, p += 8) {
@@ -157,7 +157,7 @@ void FrontendDraw_DrawStageTimes(int unused)
             }
         }
     } else {
-        Font_DrawText(0, CFrontend::GetTextString(0x202), (int)rectB[2] / 2 + *(int *)rectB,
+        Font_DrawText(0, CFrontend::GetTextString(0x202), (int)rectB[2] / 2 + rectB[0],
                       (int)(g_pGraphics->resY * 0x14) / 0x1e0 + (int)(g_pGraphics->resY * 0x82) / 0x1e0,
                       (int *)g_colourText0x0052496c, 10);
         return;

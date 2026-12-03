@@ -6108,7 +6108,7 @@ int FrontendDraw_ModeProgressBar(int param_1, int param_2, int param_3, int para
         rect[0] = (short)(x >> 16);
     }
     if (param_5 != 0) {
-        Font_DrawText(1, param_5, *(int *)rect, (int)(g_pGraphics->resY * 0x18) / 0x1e0 + param_2,
+        Font_DrawText(1, param_5, rect[0], (int)(g_pGraphics->resY * 0x18) / 0x1e0 + param_2,
                       (int *)g_colourText0x0052496c, 0x14);
         return rect[0];
     }

@@ -3047,7 +3047,7 @@ bool Network_TestLocalPlayerStatus(void)
 // FUNCTION: CMR2 0x004a1480
 unsigned int Network_GetEnumeratedSessionCount(void)
 {
-    return *(unsigned int *)&CGameInfo::m_unk0x005a01bc & 0xff;
+    return CGameInfo::m_unk0x005a01bc;
 }
 
 // FUNCTION: CMR2 0x004a1490

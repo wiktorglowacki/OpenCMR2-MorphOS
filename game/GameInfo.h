@@ -6,18 +6,33 @@
 
 // Record words as the original's bitfields (it merges adjacent field stores).
 struct RecordTimeBits {
+#if PORT_BIG_ENDIAN
+	unsigned rest : 9;
+	unsigned time : 16;
+	unsigned automatic : 1;
+	unsigned car : 6;
+#else
 	unsigned car : 6;
 	unsigned automatic : 1;  // automatic gearbox ("AT" in the record lists)
 	unsigned time : 16;
 	unsigned rest : 9;
+#endif
 };
 
 struct RecordFlagBits {
+#if PORT_BIG_ENDIAN
+	unsigned rest : 17;
+	unsigned extra : 4;
+	unsigned level : 4;
+	unsigned automatic : 1;
+	unsigned car : 6;
+#else
 	unsigned car : 6;
 	unsigned automatic : 1;  // automatic gearbox ("AT" in the record lists)
 	unsigned level : 4;
 	unsigned extra : 4;
 	unsigned rest : 17;
+#endif
 };
 
 struct GameInfo0xa4SubStruct8 {
@@ -51,11 +66,19 @@ struct GameInfo0xa4
 
 // looks like this should be 0x3958 (14680) bytes in size.
 struct RallyUnlockProgress {
+#if PORT_BIG_ENDIAN
+    unsigned reserved : 12;
+    unsigned hardRallies : 4;
+    unsigned normalRallies : 4;
+    unsigned easyRallies : 4;
+    unsigned otherOptions : 8;
+#else
     unsigned otherOptions : 8;
     unsigned easyRallies : 4;
     unsigned normalRallies : 4;
     unsigned hardRallies : 4;
     unsigned reserved : 12;
+#endif
 };
 
 struct GameInfo

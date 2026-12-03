@@ -700,7 +700,7 @@ void FrontendDraw_AnimatedMatrixBackground(short x0, short y0, char *pMap)
             wave = (Frontend_ComputeRippleHeight(centre2, u, v, g_matrixPhase2, 0x140000) + wave1) / 2;
             g_frontendDrawRect[0] -= FixMulShift32(0x30000, wave);
             g_frontendDrawRect[1] -= (FixMul(0x30000, wave) >> 16);
-            *(unsigned int *)colour = g_matrixColours[*pCell];
+            *(unsigned int *)colour = PORT_LE32(g_matrixColours[*pCell]);
             brightness = wave / 4 + 0xc000;
             colour[0] = FixMulShift32((int)FTOI(__int64, X87S_MUL(colour[0], CGraphics::m_65536)), brightness);
             colour[1] = FixMulShift32((int)FTOI(__int64, X87S_MUL(colour[1], CGraphics::m_65536)), brightness);
@@ -1128,7 +1128,11 @@ void Frontend_SetEventRallyStageTime(int index, int arg, int value)
 
 // Writes a device option word: the option index in the low nibble, a 2-bit and
 // a 4-bit field above it, and the value in the following dword.
+#if PORT_BIG_ENDIAN
+struct DeviceBits4cf470 { unsigned rest : 22; unsigned b : 2; unsigned f : 4; unsigned a : 4; int value; };
+#else
 struct DeviceBits4cf470 { unsigned a : 4; unsigned f : 4; unsigned b : 2; unsigned rest : 22; int value; };
+#endif
 // FUNCTION: CMR2 0x004cf470
 void Frontend_SetEventRallyResult(int index, int value, unsigned int option, unsigned int field)
 {
@@ -1144,7 +1148,11 @@ void Frontend_SetEventRallyResult(int index, int value, unsigned int option, uns
 }
 
 // Writes the two 6-bit fields of a device record and clears its second dword.
+#if PORT_BIG_ENDIAN
+struct DeviceBits4cf4d0 { unsigned rest : 18; unsigned f : 8; unsigned b : 2; unsigned a : 4; int extra; };
+#else
 struct DeviceBits4cf4d0 { unsigned a : 4; unsigned b : 2; unsigned f : 8; unsigned rest : 18; int extra; };
+#endif
 // FUNCTION: CMR2 0x004cf4d0
 void Frontend_SetEventPlayerResult(int index, unsigned int value, unsigned int field)
 {
@@ -1174,7 +1182,11 @@ void Frontend_SetEventArcadeStageTime(int index, int value)
 
 // Writes the 6-bit, 2-bit and 3-bit fields of a device record and its extra
 // dword.
+#if PORT_BIG_ENDIAN
+struct DeviceBits4cf550 { unsigned rest : 21; unsigned f : 6; unsigned b : 2; unsigned a : 3; int extra; };
+#else
 struct DeviceBits4cf550 { unsigned a : 3; unsigned b : 2; unsigned f : 6; unsigned rest : 21; int extra; };
+#endif
 // FUNCTION: CMR2 0x004cf550
 void Frontend_SetEventArcadeResult(int index, unsigned int value, unsigned int field, int extra)
 {
@@ -1256,25 +1268,47 @@ BYTE Frontend_MergeBestRallyResult(int index, CategoryBestResults *pBlock)
 #include "RecordBits.h"
 
 struct RecordHeader {
+#if PORT_BIG_ENDIAN
+    unsigned rest : 19;
+    unsigned tag : 5;
+    unsigned used : 1;
+    unsigned automatic : 1;
+    unsigned car : 6;
+#else
     unsigned car : 6;
     unsigned automatic : 1;
     unsigned used : 1;
     unsigned tag : 5;
     unsigned rest : 19;
+#endif
 };
 
 struct DeviceResult {
+#if PORT_BIG_ENDIAN
+    unsigned rest : 18;
+    unsigned score : 8;
+    unsigned bits4 : 2;
+    unsigned level : 4;
+#else
     unsigned level : 4;
     unsigned bits4 : 2;
     unsigned score : 8;
     unsigned rest : 18;
+#endif
 };
 
 struct RecordResult {
+#if PORT_BIG_ENDIAN
+    unsigned rest : 21;
+    unsigned score : 6;
+    unsigned bits3 : 2;
+    unsigned level : 3;
+#else
     unsigned level : 3;
     unsigned bits3 : 2;
     unsigned score : 6;
     unsigned rest : 21;
+#endif
 };
 
 struct RecordEntry {

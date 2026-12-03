@@ -3323,11 +3323,11 @@ void Car_UpdateWheelForces(void)
                 limB = g_pCurrentCar->field_0xa5c[(unsigned int)i];
                 limA = g_pCurrentCar->field_0xa4c[i];
             } else {
-                trig.angle = FixAtan2(FixMul(fLong, a), fLat);
+                PORT_LOW(short, trig.raw) = FixAtan2(FixMul(fLong, a), fLat);
                 a = FixMul(a, g_sinTable[(trig.raw + 0x400) & 0xfff]);
                 sine = g_sinTable[trig.raw & 0xfff];
                 limA = FixMul(FixSqrt(FixMul(a, a) + FixMul(sine, sine)), g_pCurrentCar->field_0xa4c[i]);
-                trig.angle = FixAtan2(FixMul(fLong, b), fLat);
+                PORT_LOW(short, trig.raw) = FixAtan2(FixMul(fLong, b), fLat);
                 // The longitudinal coefficient is dead after the first limit.
                 a = FixMul(b, g_sinTable[(trig.raw + 0x400) & 0xfff]);
                 sine = g_sinTable[trig.raw & 0xfff];

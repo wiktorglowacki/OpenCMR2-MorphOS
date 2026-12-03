@@ -98,6 +98,21 @@ struct ReplayStream {
 // Packed 16-byte car sample of a type 2 replay stream / network packet.
 struct ReplaySample {
     int y;                          // 0x0 height
+#if PORT_BIG_ENDIAN
+    int z : 16;
+    int x : 16;
+    unsigned int rightAngles : 16;
+    unsigned int sector : 16;
+    unsigned int pad28 : 4;
+    unsigned int flag27 : 1;
+    unsigned int flag26 : 1;
+    unsigned int steering : 1;
+    unsigned int flag24 : 1;
+    unsigned int bits21 : 3;
+    unsigned int level : 5;
+    unsigned int forwardPitch : 8;
+    unsigned int forwardHeading : 8;
+#else
     int x : 16;                     // 0x4 position in the sector, 1/128 units
     int z : 16;
     unsigned int sector : 16;       // 0x8
@@ -111,6 +126,7 @@ struct ReplaySample {
     unsigned int flag26 : 1;
     unsigned int flag27 : 1;
     unsigned int pad28 : 4;
+#endif
 };
 
 #endif

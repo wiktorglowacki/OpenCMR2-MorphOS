@@ -62,6 +62,19 @@ typedef struct tagPOINT {
     LONG y;
 } POINT;
 
+/* The game's data and its bit fields are laid out for little-endian x86. */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define PORT_BIG_ENDIAN 1
+#else
+#define PORT_BIG_ENDIAN 0
+#endif
+/* Lvalues for the decompiled puns on a wider scalar x: its low part of type
+   T (*(T *)&x on x86), and its byte n in x86 order (((BYTE *)&x)[n]). */
+#define PORT_LOW(T, x) (*(T *)((char *)&(x) + (PORT_BIG_ENDIAN ? sizeof(x) - sizeof(T) : 0)))
+#define PORT_BYTE(x, n) (((BYTE *)&(x))[PORT_BIG_ENDIAN ? sizeof(x) - 1 - (n) : (n)])
+/* A 32-bit value to or from its x86 byte order in memory. */
+#define PORT_LE32(v) (PORT_BIG_ENDIAN ? __builtin_bswap32(v) : (DWORD)(v))
+
 #define MAKEFOURCC(a, b, c, d) \
     ((DWORD)(BYTE)(a) | ((DWORD)(BYTE)(b) << 8) | ((DWORD)(BYTE)(c) << 16) | ((DWORD)(BYTE)(d) << 24))
 

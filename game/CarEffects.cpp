@@ -1085,7 +1085,7 @@ void WheelSpray_Update(int player)
                     if (n < 2) {
                         level = (BYTE)(-1 - (char)((unsigned int)(pCar->field_0xa70 * 0xff) >> 16));
                         FixMatrix_RotateVector(&v, &vel, pCar->pWorld);
-                        colour = g_sprayColour[effect];
+                        colour = PORT_LE32(g_sprayColour[effect]);
                         if (*pDust != 0)
                             Particle_Spawn(0x1d, &world, &v, ground, &pCar->pSceneRoot->current,
                                            (BYTE *)&colour, level, 0, pCar->pBodyNode->viewMask);

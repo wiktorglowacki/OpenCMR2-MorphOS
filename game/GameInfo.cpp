@@ -1,12 +1,5 @@
 #include "port/movie.h"
 #include "port/sys.h"
-// The original sums the two packed DWORDs, including both high shorts.
-inline int OptionMenu_AddPackedScreenRectangleWords(int *pWords)
-{
-    int value = pWords[1];
-    value += pWords[0];
-    return value;
-}
 
 #include "GameInfo.h"
 #include "FloatToInt.h"
@@ -479,7 +472,7 @@ int CGameInfo::IsActiveCheatEnabled(int param1)
 // FUNCTION: CMR2 0x00406430
 unsigned int CGameInfo::GetActiveCheatMask(void)
 {
-    return ((BYTE *)&m_gameInfo.field_0x20)[2];
+    return PORT_BYTE(m_gameInfo.field_0x20, 2);
 }
 
 // FUNCTION: CMR2 0x00406440
@@ -4557,7 +4550,7 @@ updateMenus:
     CInput::UpdateAllAvailableDevices();
     Input_TranslatePedalsToMenuKeys();
     pDev = CInput::GetAvailableDeviceRecord(g_unk0x0052af58[0]);
-    Input_MergeAssignedJoystickButtons(*(unsigned int *)&g_unk0x0052af58[0] & 0xff, pDev);
+    Input_MergeAssignedJoystickButtons(g_unk0x0052af58[0], pDev);
     if ((pDev->field_0x8 & (unsigned short)g_unk0x0052a0b8) != 0) {
         g_unk0x0052a0b8 = 0;
         if (g_pMenu0x0052af44 != NULL)
@@ -4610,7 +4603,7 @@ updateMenus:
         }
         if (g_unk0x00538100 != 0) {
 playerExit:
-            Race_UpdatePlayerViewAndDrivenCars(*(BYTE *)param1->records, 1);
+            Race_UpdatePlayerViewAndDrivenCars(PORT_LOW(BYTE, param1->records->packedState), 1);
             return;
         }
     }
@@ -4620,7 +4613,7 @@ playerExit:
         g_unk0x00537f34[0] = CMain::GetFrameDelta();
     }
     CGameInfo::GetConfiguredGameMode();
-    Race_UpdatePlayerViewAndDrivenCars(*(BYTE *)param1->records, 0);
+    Race_UpdatePlayerViewAndDrivenCars(PORT_LOW(BYTE, param1->records->packedState), 0);
     if (g_unk0x0053811e != 0) {
         View_SwitchCamera(0, 7, 0xffff, View_GetActiveCameraFlags(0), 0);
         if (g_unk0x0053811f == 0) {
@@ -4654,9 +4647,7 @@ void InRaceMenu_AdvanceScreenEntries(CallbackStateMachine *param1)
     i = 0;
     if (param1->count > 0) {
         do {
-            // the original passes the byte counter as a full dword (the callee
-            // keeps only its low byte)
-            RallyData_GrowEntryAndNotifyCompletion(param1, *(unsigned int *)&i);
+            RallyData_GrowEntryAndNotifyCompletion(param1, i);
             i++;
         } while (i < param1->count);
     }
@@ -4782,13 +4773,13 @@ extern BYTE g_unk0x0052af58[2];
 
 // Colours the in-race menu text and the selected/unselected sprites use.
 // GLOBAL: CMR2 0x00516074
-int g_inRaceMenuSelectedColour = 0xfffafafa;
+int g_inRaceMenuSelectedColour = PORT_LE32(0xfffafafa);
 // GLOBAL: CMR2 0x00516078
-int g_inRaceMenuUnselectedColour = 0xffdbaca7;
+int g_inRaceMenuUnselectedColour = PORT_LE32(0xffdbaca7);
 // GLOBAL: CMR2 0x00516084
-int g_unk0x00516084 = 0x80fafafa;
+int g_unk0x00516084 = PORT_LE32(0x80fafafa);
 // GLOBAL: CMR2 0x0051608c
-int g_unk0x0051608c = 0xbfae8072;
+int g_unk0x0051608c = PORT_LE32(0xbfae8072);
 
 void GameMenu_RequestStageRestart(Menu *pMenu, int param);
 void GameMenu_RequestNetworkRestart(Menu *pMenu, int param);
@@ -4831,7 +4822,7 @@ void InRaceMenu_DrawHeaderBar(void)
     int count;
 
     x = (int)(g_pGraphics->resX * 0x1f) / 0x280;
-    count = (StageUI_GetRaceEndEventCount() & 0xff) + (*(int *)g_unk0x0052af58 & 0xff) + 1;
+    count = (StageUI_GetRaceEndEventCount() & 0xff) + g_unk0x0052af58[0] + 1;
     sprintf(CFrontend::m_stringDest, CFrontend::GetTextString(0x98), count);
     Font_DrawText(2, CFrontend::m_stringDest, x, (int)(g_pGraphics->resY * 0x45) / 0x1e0,
                   &g_inRaceMenuSelectedColour, 0x11);
@@ -6270,9 +6261,9 @@ extern int g_unk0x0082ac48;
 // GLOBAL: CMR2 0x0082ab44
 BYTE g_unk0x0082ab44;
 // GLOBAL: CMR2 0x00527380
-int g_optionTextColours[3] = { -11579569, -11579569, -11579569 };
+int g_optionTextColours[3] = { (int)PORT_LE32(-11579569), (int)PORT_LE32(-11579569), (int)PORT_LE32(-11579569) };
 // GLOBAL: CMR2 0x0052738c
-int g_optionTextBrightColours[3] = { -1, -2130706433, 1078939471 };
+int g_optionTextBrightColours[3] = { -1, (int)PORT_LE32(-2130706433), (int)PORT_LE32(1078939471) };
 // Text of the option menu's status line (written elsewhere before it is drawn).
 // GLOBAL: CMR2 0x0082a93c
 char g_optionStatusLine[0x100];
@@ -7234,7 +7225,7 @@ void OptionPreview_FillTextureSetIndices(void)
     if (*pEntry != 0)
         g_optionSlotTextureSets[0] = 100;
     else
-        g_optionSlotTextureSets[0] = pPairs[slot * 8];
+        g_optionSlotTextureSets[0] = (BYTE)((int *)pPairs)[slot * 2];
     if (slot <= count) {
         i = slot;
         pDest = &g_optionSlotTextureSets[1];
@@ -7495,7 +7486,7 @@ void OptionPreview_AllocateConvertedWheelVertices(int param1, INT_PTR param2, Op
         {
             (*ppBlock)[i] = (DeformVertex *)CFileBuffer::AllocateLockedBuffer((unsigned int)*pCounts << 5);
             totalSize += (unsigned int)*pCounts * 0x20;
-            (*ppFlags)[i] = *(BYTE *)&param3->geometry.nodes[i]->flags;
+            (*ppFlags)[i] = PORT_LOW(BYTE, param3->geometry.nodes[i]->flags);
             destOff = 0;
             srcOff = 0;
             for (k = 0; k < (int)(unsigned int)*pCounts; k++) {
@@ -7523,7 +7514,7 @@ void OptionPreview_AllocateConvertedWheelVertices(int param1, INT_PTR param2, Op
                 pNormal = (BYTE *)&((DeformFloatVertex *)((BYTE *)param3->geometry.meshes[i]->pVertexData + srcOff))->colour;
                 n = *(unsigned int *)pNormal;
                 nb[0] = (BYTE)(n >> 16);
-                nb[2] = *pNormal;
+                nb[2] = (BYTE)n;
                 nb[1] = (BYTE)(n >> 8);
                 v = (nb[0] & 0xff) - 0x80;
                 if (v < -0x7f)
@@ -8264,7 +8255,7 @@ void OptionMenu_ResetValueAnimation(int param1, int param2)
 // Colour pairs of the results screen: the second pointer (0x5297b4) starts two
 // entries into the first table.
 // GLOBAL: CMR2 0x005297ac
-int g_unk0x005297ac[6] = { -11579569, 1078939471, -1, -11579569, 538976288, 0 };
+int g_unk0x005297ac[6] = { (int)PORT_LE32(-11579569), (int)PORT_LE32(1078939471), -1, (int)PORT_LE32(-11579569), 538976288, 0 };
 // GLOBAL: CMR2 0x005297c4
 char g_str0x005297c4[] = "%s: %.2d.00";
 
@@ -8372,7 +8363,7 @@ void OptionMenu_ApplyFirstModeItem(Menu *pMenu, int param)
 
 // Colour pair used by the highlighted option rows and the value at 0x52737c.
 // GLOBAL: CMR2 0x00527378
-int g_unk0x00527378 = -11250490;
+int g_unk0x00527378 = PORT_LE32(-11250490);
 // GLOBAL: CMR2 0x0052737c
 int g_unk0x0052737c = -1;
 // X multiplier of the option menu layout (450/640 of the resolution).
@@ -8803,7 +8794,7 @@ void InRaceMenu_DrawLabelAndValueRows(Menu *pMenu)
 }
 
 // GLOBAL: CMR2 0x0051607c
-int g_unk0x0051607c = 0x80dbaca7;
+int g_unk0x0051607c = PORT_LE32(0x80dbaca7);
 
 // Draws the rows of a value menu: each row shows its label and, for the 0..3
 // value rows, a slider bar (outline plus filled part) whose length is the
@@ -9352,7 +9343,7 @@ void OptionMenu_DrawRallyInfoScreen(Menu *pMenu)
 short g_gameInfoDrawRect[4];
 // Background colour of the game-info option screens.
 // GLOBAL: CMR2 0x005273b8
-int g_gameInfoBackgroundColour = -2832441;
+int g_gameInfoBackgroundColour = PORT_LE32(-2832441);
 
 // Draws the game-info option screen of the menu's active item: the shared
 // background panel, the moving highlight bar of the selected row and, per
@@ -9921,10 +9912,10 @@ void OptionMenu_DrawResultsRallyInfo(int param_1)
                       (int)g_pGraphics->resY * 0x17c / 0x1e0, g_optionTextColours, 0x11);
         sprintf(CFrontend::m_stringDest, g_str0x00524e20);
         Font_DrawText(0, CFrontend::m_stringDest,
-                      OptionMenu_AddPackedScreenRectangleWords((int *)g_gameInfoDrawRect),
+                      g_gameInfoDrawRect[0] + g_gameInfoDrawRect[2],
                       (int)g_pGraphics->resY * 0x17c / 0x1e0, g_optionTextColours, 0x14);
         Font_DrawText(1, CFrontend::GetTextString(0xf9),
-                      g_gameInfoDrawRect[2] / 2 + *(int *)&g_gameInfoDrawRect[0],
+                      g_gameInfoDrawRect[2] / 2 + g_gameInfoDrawRect[0],
                       (int)g_pGraphics->resY * 0x17c / 0x1e0, g_optionTextColours, 0x12);
         int idx = OptionMenu_GetControlSetupMenu()->items[Menu_FindItem(OptionMenu_GetControlSetupMenu(), 2)].max;
         t = FixDiv(OptionMenu_GetRecordPercentage(CGameInfo::GetActiveOptionSlot(), OptionMenu_GetColumnWeight(idx), 1) << 16,
@@ -10348,7 +10339,7 @@ extern char g_strLabelText[];
 
 // Colour of a highlighted row (light grey).
 // GLOBAL: CMR2 0x00527398
-int g_highlightRowColour = -2142286001;
+int g_highlightRowColour = PORT_LE32(-2142286001);
 // Colour of a highlighted row (transparent white).
 // x/y/w/h of the background bar of the row being drawn.
 // Name of the current rally/weather of the rally screen rows.
@@ -11220,8 +11211,13 @@ void FrontendRecords_BuildScrambledBestTimeTables(void)
     union CodeTag {
         unsigned word;
         struct {
+#if PORT_BIG_ENDIAN
+            unsigned char driver : 5;
+            unsigned char kind : 3;
+#else
             unsigned char kind : 3;
             unsigned char driver : 5;
+#endif
         } bits;
     } local_4;
     // The packed word is carried between all five passes, including its XOR.
@@ -11230,6 +11226,16 @@ void FrontendRecords_BuildScrambledBestTimeTables(void)
     union CodeWord {
         unsigned word;
         struct {
+#if PORT_BIG_ENDIAN
+            unsigned rest : 1;
+            unsigned difficulty : 2;
+            unsigned hundredths : 7;
+            unsigned seconds : 6;
+            unsigned automatic : 1;
+            unsigned car : 6;
+            unsigned country : 3;
+            unsigned minutes : 6;
+#else
             unsigned minutes : 6;
             unsigned country : 3;
             unsigned car : 6;
@@ -11238,6 +11244,7 @@ void FrontendRecords_BuildScrambledBestTimeTables(void)
             unsigned hundredths : 7;
             unsigned difficulty : 2;
             unsigned rest : 1;
+#endif
         } rally;
     } local_8;
     BestTimeCursor local_c;
@@ -11291,7 +11298,7 @@ void FrontendRecords_BuildScrambledBestTimeTables(void)
             iVar3.rally = (BestTimeRallyTail *)&RallyData_GetDriverBestResults(0)->rallyResults[uVar5][local_1c].result;
             iVar4 = &RallyData_GetDriverBestResults(0)->rallyResults[uVar5][local_1c].header;
             puVar7 = iVar4;
-            if (((*(BYTE *)iVar4 & 0x80) == 0) || (iVar3.rally->centiseconds / 6000 >= 64)) {
+            if (((PORT_LOW(BYTE, *iVar4) & 0x80) == 0) || (iVar3.rally->centiseconds / 6000 >= 64)) {
                 *local_18 = 0;
             } else {
                 local_8.rally.country = uVar5;
@@ -11326,7 +11333,7 @@ void FrontendRecords_BuildScrambledBestTimeTables(void)
     do {
         puVar7 = &RallyData_GetDriverBestResults(0)->playerResults[uVar5].result.result;
         puVar10 = &RallyData_GetDriverBestResults(0)->playerResults[uVar5].result.header;
-        if ((*(BYTE *)puVar10 & 0x80) != 0) {
+        if ((PORT_LOW(BYTE, *puVar10) & 0x80) != 0) {
             local_8.word = (local_8.word & 0xfff83fff) | (*puVar7 & 0xf) << 0xe;
             local_8.word = (local_8.word & 0xffe7c07f) |
                       ((uVar5 & 3) << 0x12 | *puVar7 & 0x1fc0) << 1;

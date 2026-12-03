@@ -738,7 +738,7 @@ void CGraphics::BlendPixel(Texture *pTexture, unsigned int x, unsigned int y, BY
     if (m_lockedTextures[i].desc.format.bitsPerPixel == 16) {
         p16 = (WORD *)m_lockedTextures[i].desc.pixels + ((m_lockedTextures[i].desc.width + stride) * y + x);
         if (pColour[3] != 0xff) {
-            px = *(BYTE *)p16;
+            px = PORT_LOW(BYTE, *p16);
             dst[0] = (BYTE)((BYTE)m_lockedTextures[i].masks[0] & px) >> (BYTE)m_lockedTextures[i].depths[0];
             dst[1] = (BYTE)((BYTE)m_lockedTextures[i].masks[1] & px) << (BYTE)m_lockedTextures[i].depths[1];
             dst[2] = (BYTE)((BYTE)m_lockedTextures[i].masks[2] & px) << (BYTE)-m_lockedTextures[i].depths[2];
@@ -757,7 +757,7 @@ void CGraphics::BlendPixel(Texture *pTexture, unsigned int x, unsigned int y, BY
         if (pColour[3] != 0xff) {
             dst[0] = 0;
             dst[1] = 0;
-            dst[2] = *(BYTE *)p32;
+            dst[2] = PORT_LOW(BYTE, *p32);
             f = X87S_MUL((float)pColour[3], g_floatOneOver255);
             inv = g_netOne - f;
             r = (int)FTOI(__int64, X87S_ADD(X87S_MUL(X87S_FILD(float, r), f), g_netZero * inv));
@@ -2824,7 +2824,7 @@ void Mesh_DrawEnvMapped(Mesh *pMesh)
     count = 0;
     triangleCount = pMesh->triangleCount;
     currentTexture = -1;
-    if ((*(BYTE *)&g_pGraphics->field913_0x3bc & 0x80) != 0) {
+    if ((PORT_LOW(BYTE, g_pGraphics->field913_0x3bc) & 0x80) != 0) {
         if ((int)g_carReflectionCubeMaps[(pMesh->flags >> 15) & 7] < 0) {
             Graphics_DrawCubeMappedShadowTriangles(pMesh);
             return;
@@ -6644,7 +6644,7 @@ int Graphics_ReserveCubeMapsAndLoadEnvironment(char *name, int count, GenericFil
 
     CGraphics::m_cubeMapSize = size;
     memset(g_carReflectionCubeMaps, 0xff, sizeof(g_carReflectionCubeMaps));
-    if ((*(BYTE *)&g_pGraphics->field913_0x3bc & 0x80) != 0 && count > 0) {
+    if ((PORT_LOW(BYTE, g_pGraphics->field913_0x3bc) & 0x80) != 0 && count > 0) {
         pId = g_carReflectionCubeMaps;
         do {
             *pId++ = *(unsigned short *)Graphics_AllocateCubeMapTextureSlot();

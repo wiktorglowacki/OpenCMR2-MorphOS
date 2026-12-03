@@ -1233,7 +1233,7 @@ void Font_DrawText(BYTE index, char *text, short x, short y, int *pColour, unsig
 
 // Shadow colour of the race call text (black).
 // GLOBAL: CMR2 0x00517e28
-int g_raceCallShadowColour = 0xff000000;
+int g_raceCallShadowColour = PORT_LE32(0xff000000);
 
 // Draws one race message text, centred on the given player's viewport, with an
 // optional dark offset copy underneath. Only one message per frame.
@@ -3326,7 +3326,7 @@ void Race_HandleStageReplayViewTransitions(CallbackStateMachine *param1, unsigne
     if (count >= 1) {
         p = (BYTE *)(pPlayers)->records;
         for (i = 0; i < count; i++) {
-            if (*p != 11)
+            if ((BYTE)*(int *)p != 11)
                 return;
             p += 8;
         }
@@ -3342,7 +3342,7 @@ void Race_HandleStageReplayViewTransitions(CallbackStateMachine *param1, unsigne
     Frontend_MergeMenuKeysIntoPlayerState();
     InRaceMenu_ResetAndBuildPages();
     g_unk0x00537f08 = 1;
-    *(BYTE *)&param2 = StageUI_GetRaceEndEventCount();
+    PORT_LOW(BYTE, param2) = StageUI_GetRaceEndEventCount();
     if (g_unk0x0053810c != 0) {
         StageUI_ResetRaceEndEventCount();
         switch (CGameInfo::GetConfiguredGameMode()) {

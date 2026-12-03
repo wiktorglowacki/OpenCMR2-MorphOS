@@ -429,7 +429,7 @@ short FrontendControls_GetSelectedSlot(void)
 // FUNCTION: CMR2 0x004fbea0
 void FrontendControls_SelectDevice(Menu *pMenu, int param)
 {
-    *(short *)&g_controlsSelectedSlot = pMenu->cursor;
+    PORT_LOW(short, g_controlsSelectedSlot) = pMenu->cursor;
 }
 
 // Enables and shows the 8 entries of the controls list.

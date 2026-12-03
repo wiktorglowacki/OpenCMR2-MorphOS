@@ -2052,7 +2052,7 @@ void Scene_CollectNearbyLightZones(SceneNode *pNode, int radius, short *pSector)
     int count;
 
     pCaster = NULL;
-    *(unsigned short *)&g_sceneZoneCount = 0;
+    PORT_LOW(unsigned short, g_sceneZoneCount) = 0;
     if (pNode != NULL && pNode->viewMask != 0 && g_sceneSectorZone != NULL) {
         i = 0;
         count = g_shadowCasterCount & 0xff;
@@ -2117,7 +2117,7 @@ void Scene_CollectNearbyLightZones(SceneNode *pNode, int radius, short *pSector)
                                         d2 <= pItem->halfSizeForward &&
                                         (unsigned short)g_sceneZoneCount < 99) {
                                         g_sceneZoneList[g_sceneZoneCount & 0xffff] = pItem;
-                                        (*(unsigned short *)&g_sceneZoneCount)++;
+                                        PORT_LOW(unsigned short, g_sceneZoneCount)++;
                                     }
                                 }
                             }

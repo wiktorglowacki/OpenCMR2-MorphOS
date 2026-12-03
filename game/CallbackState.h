@@ -13,11 +13,19 @@ struct CallbackStateRecord
     union {
         int packedState;             // 0x00  same storage as bits
         struct {
+#if PORT_BIG_ENDIAN
+            unsigned int reserved : 6;
+            unsigned int level : 2;
+            unsigned int rule : 8;
+            unsigned int value : 8;
+            unsigned int state : 8;
+#else
             unsigned int state : 8;
             unsigned int value : 8;
             unsigned int rule : 8;
             unsigned int level : 2;
             unsigned int reserved : 6;
+#endif
         } bits;
     };
     int elapsedTicks;                // 0x04
@@ -31,7 +39,11 @@ struct StateCallbackPair
 
 // The callback cursor is read as a DWORD and updated through its low byte.
 union CallbackIndex {
+#if PORT_BIG_ENDIAN
+    struct { BYTE pad[3]; BYTE index; };
+#else
     BYTE index;
+#endif
     DWORD packed;
 };
 

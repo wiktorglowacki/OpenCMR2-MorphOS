@@ -1099,9 +1099,7 @@ void StageObject_DeriveLoadedScaleVector(FixVector *pOut)
     int i;
     int *p;
 
-    // The original loads the whole dword at the flag byte (the variable lived
-    // in that translation unit; see CONOCIMIENTO 4.y) and only uses its low byte.
-    flags = *(DWORD *)&g_weatherViewCount;
+    flags = g_weatherViewCount;
     value = 0;
     typeTwo = 0;
     if ((char)flags == 1) {
@@ -1131,7 +1129,7 @@ void StageObject_DeriveLoadedScaleVector(FixVector *pOut)
 // FUNCTION: CMR2 0x00460bf0
 BYTE StageObject_GetViewWeatherStateByte(int index)
 {
-    return *(BYTE *)&g_viewWeather[index].kind;
+    return PORT_LOW(BYTE, g_viewWeather[index].kind);
 }
 
 // FUNCTION: CMR2 0x00460c10
@@ -2881,15 +2879,15 @@ void StageObject_SpawnDebris(const FixVector *pPosition, const FixVector *pVeloc
     p->rise = 0xa3d;
     p->sparkGravity = FixMul(0x106, 0x60000);
     p->colour = rand() % 6;
-    *(DWORD *)p->rocketColour = g_stageDebrisPalette[p->colour];
+    *(DWORD *)p->rocketColour = PORT_LE32(g_stageDebrisPalette[p->colour]);
     p->rocketColour[3] = 0xff;
     *(DWORD *)p->trailColour = *(DWORD *)p->rocketColour;
     *(DWORD *)p->colourA[0] = *(DWORD *)p->rocketColour;
-    *(DWORD *)p->colourA[1] = g_stageDebrisPalette[rand() % 6];
+    *(DWORD *)p->colourA[1] = PORT_LE32(g_stageDebrisPalette[rand() % 6]);
     p->colourA[1][3] = 0xff;
-    *(DWORD *)p->colourB[1] = g_stageDebrisPalette[rand() % 6];
+    *(DWORD *)p->colourB[1] = PORT_LE32(g_stageDebrisPalette[rand() % 6]);
     p->colourB[1][3] = 0xff;
-    *(DWORD *)p->colourB[0] = g_stageDebrisPalette[rand() % 6];
+    *(DWORD *)p->colourB[0] = PORT_LE32(g_stageDebrisPalette[rand() % 6]);
     p->colourB[0][3] = 0xff;
     roll = DEBRIS_RAND();
     if (variant != 0) {
@@ -4740,7 +4738,7 @@ void CarDamage_DecodeImpactPayload(CarImpactPayload *p)
     FixVecScaleRecip(&g_stageDeformImpact, &g_stageDeformImpact, 0x7f0000);
     g_stageDeformStrength = (BYTE)p->strength << 16;
     g_stageDeformStrength = FixDiv(g_stageDeformStrength, 0xff0000);
-    *(BYTE *)&g_stageDeformMode = p->mode;
+    PORT_LOW(BYTE, g_stageDeformMode) = p->mode;
     if (p->mode == 1) {
         g_stageDeformSpeed = (BYTE)p->axisRadius << 16;
         g_stageDeformSpeed = FixMul(g_stageDeformSpeed, FixMul(0xa0000, FixDiv(0x10000, 0xff0000)));
@@ -6436,13 +6434,13 @@ void StageObject_AverageWheelGroundLighting(unsigned int param_1, int param_2)
         else if (avg < 0)
             avg = 0;
         Scene_GetLightColour((DWORD *)light, avg);
-        rgb[0] = (*(int *)(light + 0) & 0xff) << 16;
-        rgb[1] = (*(int *)(light + 1) & 0xff) << 16;
-        rgb[2] = (*(int *)(light + 2) & 0xff) << 16;
+        rgb[0] = light[0] << 16;
+        rgb[1] = light[1] << 16;
+        rgb[2] = light[2] << 16;
         Scene_GetAmbientColour(ambient);
-        rgb[0] = rgb[0] - (*(int *)((BYTE *)ambient + 0) & 0xff) * 0x10000;
-        rgb[1] = rgb[1] - (*(int *)((BYTE *)ambient + 1) & 0xff) * 0x10000;
-        rgb[2] = rgb[2] - (*(int *)((BYTE *)ambient + 2) & 0xff) * 0x10000;
+        rgb[0] = rgb[0] - ((BYTE *)ambient)[0] * 0x10000;
+        rgb[1] = rgb[1] - ((BYTE *)ambient)[1] * 0x10000;
+        rgb[2] = rgb[2] - ((BYTE *)ambient)[2] * 0x10000;
         if ((View_GetActiveCameraFlags(param_2) & 0xff) == param_1)
             TrackLighting_SetAmbientRGB(rgb);
         pCar->field_0xa70 = avg;
@@ -7504,9 +7502,10 @@ void Events_Add(EventRec *pArea, int unused)
         g_eventRecords[g_eventCount].paused = 0;
         g_eventRecords[g_eventCount].step = 0;
         g_eventRecords[g_eventCount].counter = 0;
-        if (pArea != NULL && pArea->a > 0 && pArea->b > 0) {
+        if (pArea != NULL && (short)((int *)pArea)[1] > 0 && ((int *)pArea)[1] >> 16 > 0) {
             g_eventRecords[g_eventCount].pos = pArea->pos;
-            *(int *)&g_eventRecords[g_eventCount].a = *(int *)&pArea->a;
+            g_eventRecords[g_eventCount].a = (short)((int *)pArea)[1];
+            g_eventRecords[g_eventCount].b = ((int *)pArea)[1] >> 16;
             g_eventRecords[g_eventCount].active = 1;
         }
         g_eventCount++;
@@ -8003,9 +8002,9 @@ void Replay_EncodeControlPacket(BYTE *pIn, BYTE *pOut, int active, int handbrake
     pOut[3] = ((byte3 ^ v) & 0x3f) ^ v;
     pOut[0] = (pIn[2] << 2) | (pOut[0] & 3);
     pOut[1] = (pIn[3] << 2) | (pOut[1] & 3);
-    pOut[2] = (pIn[8] << 7) | (pOut[2] & 0x7f);
+    pOut[2] = ((BYTE)*(unsigned int *)(pIn + 8) << 7) | (pOut[2] & 0x7f);
     pOut[1] = (((pIn[4] + 1) ^ pOut[1]) & 3) ^ pOut[1];
-    v = ((pIn[0xc] & 1) << 6) | (pOut[2] & 0xbf);
+    v = ((*(unsigned int *)(pIn + 0xc) & 1) << 6) | (pOut[2] & 0xbf);
     pOut[2] = (((v + 1) ^ v) & 0x3f) ^ v;
 }
 
@@ -8028,7 +8027,6 @@ EventDraw g_eventDraws[64];
 void StageObject_StampPendingEventDraws(int unused)
 {
     RECT rect;
-    short *pPos;
     short i;
     int j;
     int k;
@@ -8080,9 +8078,8 @@ void StageObject_StampPendingEventDraws(int unused)
     if (g_unk0x00589318 > 0) {
         do {
             j = 0;
-            pPos = (short *)g_eventDraws[i].pEvent;
-            x = (BYTE)g_eventDraws[i].x + pPos[0];
-            y = (BYTE)g_eventDraws[i].y + pPos[1];
+            x = (BYTE)g_eventDraws[i].x + (short)g_eventDraws[i].pEvent->pos;
+            y = (BYTE)g_eventDraws[i].y + (g_eventDraws[i].pEvent->pos >> 16);
             if (CGameInfo::GetPreviewMode() == 0) {
                 x = x * 4;
                 y = y * 4;
@@ -8395,6 +8392,16 @@ void StageObject_StartReplaySession(char restart)
 // match 57%: below the 90% bar; kept as FUNCTION on purpose so reccmp measures it (see CONVENCIONES)
 // Replay input packet (4 bytes, one per recorded frame).
 struct ReplayPacket {
+#if PORT_BIG_ENDIAN
+    BYTE b0hi : 6;
+    BYTE b0lo : 2;
+    BYTE b1hi : 6;
+    BYTE b1lo : 2;
+    BYTE b2hi : 2;
+    BYTE count : 6;
+    BYTE b3hi : 1;
+    BYTE b3lo : 7;
+#else
     BYTE b0lo : 2;
     BYTE b0hi : 6;
     BYTE b1lo : 2;
@@ -8403,6 +8410,7 @@ struct ReplayPacket {
     BYTE b2hi : 2;
     BYTE b3lo : 7;
     BYTE b3hi : 1;
+#endif
 };
 
 // FUNCTION: CMR2 0x0046cbe0
@@ -11442,10 +11450,10 @@ void Replay_DecodeCarPoseSample(unsigned int *pFlag24, unsigned int *pFlag27, un
     FixMatrix_SetPosition(&pos, pMatrix);
 
     angles = ((DWORD *)pSample)[2];
-    heading[0] = (float)(WORD)((BYTE *)&angles)[2];
-    pitch[0] = (float)(((WORD *)&angles)[1] >> 8);
-    heading[1] = (float)((BYTE *)pSample)[0xc];
-    pitch[1] = (float)(WORD)((BYTE *)pSample)[0xd];
+    heading[0] = (float)(WORD)PORT_BYTE(angles, 2);
+    pitch[0] = (float)PORT_BYTE(angles, 3);
+    heading[1] = (float)PORT_BYTE(((DWORD *)pSample)[3], 0);
+    pitch[1] = (float)(WORD)PORT_BYTE(((DWORD *)pSample)[3], 1);
     for (i = 0; i < 2; i++) {
         float vh = (heading[i] *= g_float24Over17);
         float vp = (pitch[i] *= g_float12Over17);
@@ -15361,7 +15369,7 @@ void Fireworks_Update(void)
                     Sound_Free(pRocket->sound);
                 pRocket->state = 2;
                 g_stageAmbientFlashLevel = 0x10000;
-                *(DWORD *)g_stageAmbientFlashColour = g_fireworkFlashColours[pRocket->colour];
+                *(DWORD *)g_stageAmbientFlashColour = PORT_LE32(g_fireworkFlashColours[pRocket->colour]);
                 if (pRocket->burst != 0) {
                     pRocket->prevPos = pRocket->pos;
                     for (k = 0; k < 20; k++)
@@ -15507,21 +15515,37 @@ BYTE Race_GetStateByte(void);
 // five-bit driver indices, the completion bit of the match and the two-bit
 // winner flag (1 second driver faster, 2 first driver faster).
 struct KnockoutMatchBits {
+#if PORT_BIG_ENDIAN
+    unsigned int pad : 19;
+    unsigned int winner : 2;
+    unsigned int played : 1;
+    unsigned int driver2 : 5;
+    unsigned int driver1 : 5;
+#else
     unsigned int driver1 : 5;
     unsigned int driver2 : 5;
     unsigned int played : 1;
     unsigned int winner : 2;
     unsigned int pad : 19;
+#endif
 };
 
 // Bit layout of KnockoutTable::state: the kind of bracket (1..4) at bits 3-5
 // and the index of the round within that kind at bits 12-15.
 struct KnockoutStateBits {
+#if PORT_BIG_ENDIAN
+    unsigned int pad2 : 16;
+    unsigned int round : 4;
+    unsigned int pad1 : 6;
+    unsigned int kind : 3;
+    unsigned int pad0 : 3;
+#else
     unsigned int pad0 : 3;
     unsigned int kind : 3;
     unsigned int pad1 : 6;
     unsigned int round : 4;
     unsigned int pad2 : 16;
+#endif
 };
 
 // FUNCTION: CMR2 0x00472a30
@@ -15756,7 +15780,7 @@ void CarPart_IntegrateDetachedMotion(void)
         FixVecScale(&scratch, &scratch, -0x60000);
         if (g_partCar->type != 8) {
             type = g_carPartModelIndices[2][g_partCar->index];
-            if (*(BYTE *)&g_partSet->geometry.nodes[type]->flags == 0xc)
+            if (PORT_LOW(BYTE, g_partSet->geometry.nodes[type]->flags) == 0xc)
                 scratch.x = -scratch.x;
         }
         motion.x += scratch.x;

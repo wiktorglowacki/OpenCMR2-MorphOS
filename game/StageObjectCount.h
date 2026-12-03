@@ -5,7 +5,11 @@
 // DWORD by the ramp walkers. Both views must share an allocated DWORD.
 union StageObjectCount {
     unsigned int packed;
+#if PORT_BIG_ENDIAN
+    struct { unsigned char pad[3]; unsigned char value; };
+#else
     unsigned char value;
+#endif
 };
 extern StageObjectCount g_stageObjectCount;
 

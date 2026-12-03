@@ -25,6 +25,15 @@ struct NetStats {
 // NetPlayer::flags as the original's bitfields (it merges adjacent constant
 // field stores into one and/or).
 struct NetPlayerFlags {
+#if PORT_BIG_ENDIAN
+    unsigned rest : 22;
+    unsigned finished : 1;
+    unsigned ready : 1;
+    unsigned active : 1;
+    unsigned bit6 : 1;
+    unsigned bit5 : 1;
+    unsigned car : 5;
+#else
     unsigned car : 5;       // bits 0-4
     unsigned bit5 : 1;
     unsigned bit6 : 1;
@@ -32,6 +41,7 @@ struct NetPlayerFlags {
     unsigned ready : 1;     // bit 8
     unsigned finished : 1;  // bit 9
     unsigned rest : 22;
+#endif
 };
 
 struct NetPlayerInfo {

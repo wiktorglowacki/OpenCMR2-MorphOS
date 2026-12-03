@@ -9,18 +9,33 @@
 // Pointer-free records from the original .rcs format. Unknown bytes stay
 // opaque; no native addresses or compiler-dependent global ordering is saved.
 struct SavedGameOptions {
+#if PORT_BIG_ENDIAN
+    unsigned reserved : 17;
+    unsigned multiplayer : 1;
+    unsigned playerCount : 4;
+    unsigned difficulty : 3;
+    unsigned mode : 7;
+#else
     unsigned mode : 7;
     unsigned difficulty : 3;
     unsigned playerCount : 4;
     unsigned multiplayer : 1;
     unsigned reserved : 17;
+#endif
 };
 
 struct SavedGameDriver {
+#if PORT_BIG_ENDIAN
+    unsigned reserved : 18;
+    unsigned seconds : 7;
+    unsigned entryFlag : 1;
+    unsigned car : 6;
+#else
     unsigned car : 6;
     unsigned entryFlag : 1;
     unsigned seconds : 7;
     unsigned reserved : 18;
+#endif
     int time;
 };
 
@@ -35,12 +50,21 @@ struct DriverProfileIdentifier {
 
 // The five option values occupy bits 0..12 of profile word +0x5c.
 struct DriverProfileSetup {
+#if PORT_BIG_ENDIAN
+    unsigned reserved : 19;
+    unsigned value4 : 3;
+    unsigned value3 : 2;
+    unsigned value2 : 2;
+    unsigned value1 : 3;
+    unsigned value0 : 3;
+#else
     unsigned value0 : 3;
     unsigned value1 : 3;
     unsigned value2 : 2;
     unsigned value3 : 2;
     unsigned value4 : 3;
     unsigned reserved : 19;
+#endif
 };
 
 // One saved driver profile (CMR2 0x0052fa08, four of them). The HUD flags
@@ -69,6 +93,16 @@ struct DriverProfile {
 
 
 struct SaveSlot {
+#if PORT_BIG_ENDIAN
+    unsigned rest : 6;
+    unsigned bit25 : 1;
+    unsigned bits22 : 3;
+    unsigned category : 4;
+    unsigned level : 4;
+    unsigned bit13 : 1;
+    unsigned seconds : 7;
+    unsigned car : 6;
+#else
     unsigned car : 6;
     unsigned seconds : 7;
     unsigned bit13 : 1;
@@ -77,6 +111,7 @@ struct SaveSlot {
     unsigned bits22 : 3;
     unsigned bit25 : 1;
     unsigned rest : 6;
+#endif
     int time;
     BYTE pad[0x28];
 };
@@ -111,9 +146,15 @@ struct SavedGameCarRecord { BYTE data[0x148]; };
 struct SavedGameController { BYTE data[7]; };
 
 struct SavedGameStage {
+#if PORT_BIG_ENDIAN
+    unsigned reserved : 22;
+    unsigned stage : 5;
+    unsigned country : 5;
+#else
     unsigned country : 5;
     unsigned stage : 5;
     unsigned reserved : 22;
+#endif
 };
 
 // CMR2 0x0081a858..0x0081b04c, written by 0x004f5190 and read by

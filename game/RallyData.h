@@ -11,11 +11,19 @@ struct KnockoutMatch {
     union {
         unsigned int flags;
         struct {
+#if PORT_BIG_ENDIAN
+            unsigned int reserved : 19;
+            unsigned int winner : 2;
+            unsigned int played : 1;
+            unsigned int second : 5;
+            unsigned int first : 5;
+#else
             unsigned int first : 5;
             unsigned int second : 5;
             unsigned int played : 1;
             unsigned int winner : 2;
             unsigned int reserved : 19;
+#endif
         } bits;
     };
     unsigned int time1;
@@ -26,12 +34,21 @@ struct KnockoutTable {
     union {
         unsigned int state;     // 0x52f2b4
         struct {
+#if PORT_BIG_ENDIAN
+            unsigned int reserved : 16;
+            unsigned int progress : 6;
+            unsigned int active : 1;
+            unsigned int unknown6 : 3;
+            unsigned int round : 3;
+            unsigned int mode : 3;
+#else
             unsigned int mode : 3;
             unsigned int round : 3;
             unsigned int unknown6 : 3;
             unsigned int active : 1;
             unsigned int progress : 6;
             unsigned int reserved : 16;
+#endif
         } bits;
     };
     KnockoutMatch final;        // 0x52f2b8
