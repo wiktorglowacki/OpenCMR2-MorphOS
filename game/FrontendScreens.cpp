@@ -5127,7 +5127,7 @@ void FrontendMenu_UpdateMain(Menu *pMenu)
     now = Sys_GetTicks();
     if (StageObject_GetAnyDeviceHeldButtons() != 0)
         g_mainMenuInputTime = Sys_GetTicks();
-    if ((int)(now - g_mainMenuInputTime) > 30500) {
+    if ((int)(now - g_mainMenuInputTime) > (Sys_GetOption("demo.seconds", -1) >= 0 ? 0 : 30500)) {
         CGameInfo::SetGameInfoSessionFlag(1);
         Menu_SetNextAction(FrontendMenu_GetRallyStartTransition());
     }

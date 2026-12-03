@@ -1075,7 +1075,7 @@ void CGame::InitializeGame(CallbackStateMachine *p1, BYTE p2)
         Game_SetConfigurationStateByte(0);
         RallyData_ClearDriverGroupRecords();
         RallyData_ClearDriverSkillFlags();
-        CGame::PromoteCallbackEntryByRule(p1, p2, 1, 2);
+        CGame::PromoteCallbackEntryByRule(p1, p2, Sys_GetOption("demo.seconds", -1) >= 0 ? 0 : 1, 2);
         GameInfo_ResetSessionTimestamp();
         FrontendMap_FindStageFiles();
         return;

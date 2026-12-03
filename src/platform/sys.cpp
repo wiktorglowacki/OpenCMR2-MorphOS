@@ -26,6 +26,7 @@
 namespace {
 
 SDL_Window *s_window;
+Uint64 s_demoDeadline;
 std::string s_dataDir;     // game data, read only (ends with '/')
 std::string s_userDir;     // saves, settings, logs (ends with '/')
 std::string s_commandLine;
@@ -676,6 +677,8 @@ bool Platform_Init(int argc, char **argv)
             dataDir = argv[++i];
         } else if (strcmp(argv[i], "--user-dir") == 0 && i + 1 < argc) {
             ++i;
+        } else if (strcmp(argv[i], "--demo") == 0 && i + 1 < argc) {
+            s_settings["demo.seconds"] = argv[++i];
         } else {
             if (!s_commandLine.empty())
                 s_commandLine += ' ';
@@ -840,9 +843,14 @@ int ToWindows1252(Uint32 cp)
 // Text input can carry several characters; they are handed out one by one.
 std::vector<int> s_pendingText;
 
+int DemoSeconds()
+{
+    return Platform_GetSettingInt("demo.seconds", -1);
+}
+
 bool RunInBackground()
 {
-    return Platform_GetSettingInt("video.run_in_background", 0) != 0;
+    return Platform_GetSettingInt("video.run_in_background", 0) != 0 || DemoSeconds() >= 0;
 }
 
 bool Translate(const SDL_Event &e, SysEvent *out)
@@ -882,6 +890,10 @@ bool Translate(const SDL_Event &e, SysEvent *out)
             out->type = SYS_EVENT_TOGGLE_FULLSCREEN;
             return !e.key.repeat;
         }
+        if (e.key.scancode == SDL_SCANCODE_ESCAPE && DemoSeconds() >= 0) {
+            out->type = SYS_EVENT_QUIT;
+            return true;
+        }
         out->type = SYS_EVENT_KEY_DOWN;
         out->key = Keys_FromScancode(e.key.scancode);
         out->repeat = e.key.repeat;
@@ -917,6 +929,12 @@ bool TakePendingText(SysEvent *out)
 extern "C" int Sys_PollEvent(SysEvent *event)
 {
     SDL_Event e;
+    if (s_demoDeadline && SDL_GetTicks() >= s_demoDeadline) {
+        s_demoDeadline = 0;
+        memset(event, 0, sizeof(*event));
+        event->type = SYS_EVENT_QUIT;
+        return 1;
+    }
     if (TakePendingText(event))
         return 1;
     while (SDL_PollEvent(&e)) {
@@ -972,6 +990,8 @@ extern "C" BOOL Sys_CreateWindow(const char *title, BOOL fullscreen)
     }
 #endif
     SDL_StartTextInput(s_window);
+    const int seconds = DemoSeconds();
+    s_demoDeadline = seconds > 0 ? SDL_GetTicks() + (Uint64)seconds * 1000 : 0;
     return TRUE;
 }
 
@@ -981,6 +1001,7 @@ extern "C" void Sys_DestroyWindow(void)
         Gfx_Shutdown();
         SDL_DestroyWindow(s_window);
         s_window = NULL;
+        s_demoDeadline = 0;
     }
 }
 
