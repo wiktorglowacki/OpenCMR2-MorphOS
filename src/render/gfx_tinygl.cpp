@@ -31,18 +31,6 @@
 
 namespace {
 
-void Multiply(const GfxMatrix &a, const GfxMatrix &b, float *out)
-{
-    const float *pa = &a._11, *pb = &b._11;
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 4; c++) {
-            float s = 0;
-            for (int k = 0; k < 4; k++)
-                s += pa[r * 4 + k] * pb[k * 4 + c];
-            out[r * 4 + c] = s;
-        }
-}
-
 void Color(DWORD c, float out[4])
 {
     const float k = 1.0f / 255.0f;
@@ -259,6 +247,31 @@ struct Vertex {
     float fogUV[2];
 };
 
+struct StaticVertex {
+    float pos[3];
+    float normal[3];
+    uint8_t color[4];
+    uint8_t specular[4];
+    float uv[2][2];
+};
+static_assert(sizeof(StaticVertex) == sizeof(GfxVertex), "StaticVertex must match GfxVertex stride");
+
+struct SliceBounds {
+    uint32_t firstByte, count;
+    float center[3], halfDiag;
+};
+
+struct TglVertexBuffer {
+    GLuint vbo = 0;
+    uint32_t version = 0;
+    uint32_t vertexCount = 0;
+    bool opaqueAlpha = false;
+    bool fullBoundsValid = false;
+    float fullCenter[3] = {};
+    float fullHalfDiag = 0.0f;
+    std::vector<SliceBounds> slices;
+};
+
 struct Executor : GfxExecutor {
     SDL_Window *window = nullptr;
     SDL_GLContext context = nullptr;
@@ -269,7 +282,7 @@ struct Executor : GfxExecutor {
     bool directPresent = false;
     GLuint white = 0, present = 0, saved = 0, fogRamp = 0;
     int savedW = 0, savedH = 0, savedUsedW = 0, savedUsedH = 0;
-    bool smooth = true, hasFogCoord = false, hasSecondaryColor = false, fogUnit2 = false;
+    bool smooth = true, hasFogCoord = false, hasSecondaryColor = false, hasVBO = false, fogUnit2 = false;
     int fogUnit = -1;
     DWORD fogColor = 0;
     int swapInterval = -2, shownW = 0, shownH = 0;
@@ -279,25 +292,85 @@ struct Executor : GfxExecutor {
     const GfxDrawState *lastState = nullptr;
     bool lastTL = false;
     bool lastSmoothPoint = false;
+    uint32_t lastViewportGen = 0, lastRasterGen = 0, lastFogGen = 0;
+    uint32_t lastStageEnvGen[2] = { 0, 0 }, lastStageTexGen[2] = { 0, 0 };
+    bool lastStageTL = false, lastStageSmooth = false;
+    uint32_t lastLightGen = 0, lastLightViewGen = 0;
+    bool lastLightPointsOff = false;
+    uint32_t lastModelWorldGen = 0, lastModelViewGen = 0;
+    uint32_t lastProjGen = 0;
+    bool lastProjTL = false, lastProjFlip = false;
+    float lastProjW = 0.0f, lastProjH = 0.0f;
+    uint32_t cachedViewGen = 0;
+    float viewMirrored[16] = {};
+    uint32_t cachedWorldScaleGen = 0;
+    float cachedWorldScale = 1.0f;
+    GLuint boundVbo = 0;
+    bool boundSet0 = false, boundSet1 = false, boundVboPtrsValid = false, boundVboHasNormal = false, boundVboHasUv1 = false;
+    bool vboStaleClientPtrs = false;
+    int clientTexUnit = -1;
+    uint32_t laGen = 0;
+    bool laHasPointLight = false, laHasFlat = false, laLitLightsOk = false;
+    int laPointCount = 0;
+    int laPointIdx[8] = {};
+    float laFlat[4] = {};
+    int litMode = 0;                // 0 unset, 1 full, 2 flat
+    uint32_t litFlatGen = 0;
     int fogKind = FOG_OFF;
     FogKey emulatedFog = { FOG_OFF, 0.0f, 1.0f, 0 };
     bool colorSum = false;
     bool cpuLighting = false;       // the vertex colours lit here (LightVertices, FlatEmissive)
     bool pointsOff = false;         // point and spot lights out of this draw's reach
-    GLuint litProgram = 0;          // LitShape draws near a point light, lit in GLSL (0: on the CPU)
+    GLuint litProgram = 0;          // LitShape/FlatShape draws, lit in GLSL (0: on the CPU)
     bool program = false;           // litProgram in use
     GLint uWorld = -1, uLight[5];
     GfxMatrix litWorld;
     float litLight[5][4];
     GfxViewport drawViewport;
-    int arrays[2] = { -1, -1 };     // secondary colour, fog coordinate
+    int arrays[4] = { -1, -1, 1, 1 }; // secondary colour, fog coord, normal, texcoord1
     std::vector<Vertex> scratch;
+    std::vector<StaticVertex> staticScratch;
+    std::vector<uint16_t> rebasedIndices;
     std::vector<uint8_t> pixels;
+    std::vector<GfxVertexBuffer *> vbos;
 
     ~Executor() override
     {
-        if (context != nullptr)
+        while (!vbos.empty())
+            DestroyVertexBuffer(vbos.back());
+        if (context != nullptr) {
+            if (litProgram != 0)
+                glDeleteProgram(litProgram);
+            if (white != 0)
+                glDeleteTextures(1, &white);
+            if (present != 0)
+                glDeleteTextures(1, &present);
+            if (saved != 0)
+                glDeleteTextures(1, &saved);
+            if (fogRamp != 0)
+                glDeleteTextures(1, &fogRamp);
             SDL_GL_DestroyContext(context);
+        }
+    }
+
+    void UnbindVbo()
+    {
+        if (boundVbo != 0) {
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            boundVbo = 0;
+            vboStaleClientPtrs = true;
+        }
+        boundVboPtrsValid = false;
+        boundVboHasNormal = false;
+        boundVboHasUv1 = false;
+    }
+
+    void ClientTexUnit(int unit)
+    {
+        if (clientTexUnit != unit) {
+            glClientActiveTexture(GL_TEXTURE0 + unit);
+            clientTexUnit = unit;
+        }
     }
 
     void Invalidate()
@@ -305,6 +378,22 @@ struct Executor : GfxExecutor {
         memset(&cache, 0xff, sizeof(cache));
         fogUnit = -1;
         lastState = nullptr;
+        lastViewportGen = 0;
+        lastRasterGen = 0;
+        lastFogGen = 0;
+        lastStageEnvGen[0] = lastStageEnvGen[1] = 0;
+        lastStageTexGen[0] = lastStageTexGen[1] = 0;
+        lastLightGen = 0;
+        lastLightViewGen = 0;
+        lastModelWorldGen = 0;
+        lastModelViewGen = 0;
+        lastProjGen = 0;
+        cachedViewGen = 0;
+        cachedWorldScaleGen = 0;
+        laGen = 0;
+        clientTexUnit = -1;
+        UseProgram(false);
+        UnbindVbo();
     }
 
     void BindUnit0(GLenum kind, GLuint id)
@@ -312,6 +401,8 @@ struct Executor : GfxExecutor {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(kind, id);
         cache.stage[0].texture = ~0u;
+        lastStageTexGen[0] = 0;
+        lastStageEnvGen[0] = 0;
         if (fogUnit == 0)
             fogUnit = -1;
         lastState = nullptr;
@@ -352,6 +443,7 @@ struct Executor : GfxExecutor {
                 has("GL_EXT_secondary_color"), has("GL_ARB_texture_env_combine"), has("GL_ARB_texture_cube_map"));
         hasFogCoord = has("GL_EXT_fog_coord");
         hasSecondaryColor = has("GL_EXT_secondary_color");
+        hasVBO = has("GL_ARB_vertex_buffer_object") && !getenv("OPENCMR2_TINYGL_NO_VBO");
         smooth = Platform_GetSettingInt("video.smooth_scaling", 1) != 0;
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         // All pack reads are 4-byte GL_RGBA; alignment 4 avoids TinyGL R500 pack=1 issues.
@@ -416,12 +508,14 @@ struct Executor : GfxExecutor {
         glUseProgram(p);
         glUniform1i(glGetUniformLocation(p, "t0"), 0);
         uWorld = glGetUniformLocation(p, "world");
+        static const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        glUniformMatrix4fv(uWorld, 1, GL_FALSE, id);
         for (int i = 0; i < 5; i++) {
             const char name[3] = { 'l', (char)('0' + i), 0 };
             uLight[i] = glGetUniformLocation(p, name);
         }
         glUseProgram(0);
-        memset(&litWorld, 0xff, sizeof(litWorld));
+        memcpy(&litWorld, id, sizeof(litWorld));
         memset(litLight, 0xff, sizeof(litLight));
         return p;
     }
@@ -616,6 +710,116 @@ struct Executor : GfxExecutor {
         Invalidate();
     }
 
+    TglVertexBuffer *EnsureVertexBuffer(GfxVertexBuffer *b)
+    {
+        TglVertexBuffer *g = (TglVertexBuffer *)b->gpu;
+        if (g == nullptr) {
+            b->gpu = g = new TglVertexBuffer;
+            glGenBuffers(1, &g->vbo);
+            vbos.push_back(b);
+        }
+        if (g->version != b->version) {
+            const uint32_t count = (uint32_t)b->vertices.size();
+            staticScratch.resize(count);
+            const GfxVertex *src = b->vertices.data();
+            StaticVertex *dst = staticScratch.data();
+            uint32_t alphaAnd = 0xff000000u;
+            for (uint32_t i = 0; i < count; i++) {
+                const GfxVertex &v = src[i];
+                StaticVertex &o = dst[i];
+                o.pos[0] = v.x;
+                o.pos[1] = v.y;
+                o.pos[2] = v.z;
+                o.normal[0] = v.nx;
+                o.normal[1] = v.ny;
+                o.normal[2] = v.nz;
+                alphaAnd &= v.diffuse;
+                Bytes(v.diffuse, o.color);
+                Bytes(v.specular, o.specular);
+                o.uv[0][0] = v.u0;
+                o.uv[0][1] = v.v0;
+                o.uv[1][0] = v.u1;
+                o.uv[1][1] = v.v1;
+            }
+            glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(count * sizeof(StaticVertex)), dst, GL_STATIC_DRAW);
+            boundVbo = g->vbo;
+            boundVboPtrsValid = false;
+            g->version = b->version;
+            g->vertexCount = count;
+            g->opaqueAlpha = (alphaAnd & 0xff000000u) == 0xff000000u;
+            g->fullBoundsValid = false;
+            g->slices.clear();
+        }
+        return g;
+    }
+
+    void DestroyVertexBuffer(GfxVertexBuffer *b) override
+    {
+        TglVertexBuffer *g = (TglVertexBuffer *)b->gpu;
+        if (g == nullptr)
+            return;
+        if (boundVbo == g->vbo)
+            UnbindVbo();
+        if (context != nullptr && g->vbo != 0)
+            glDeleteBuffers(1, &g->vbo);
+        auto it = std::find(vbos.begin(), vbos.end(), b);
+        if (it != vbos.end()) {
+            *it = vbos.back();
+            vbos.pop_back();
+        }
+        delete g;
+        b->gpu = nullptr;
+    }
+
+    static void ComputeSphere(const GfxVertex *src, uint32_t count, float center[3], float &halfDiag)
+    {
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (uint32_t i = 0; i < count; i++) {
+            const GfxVertex &v = src[i];
+            if (v.x < lo[0]) lo[0] = v.x;
+            if (v.x > hi[0]) hi[0] = v.x;
+            if (v.y < lo[1]) lo[1] = v.y;
+            if (v.y > hi[1]) hi[1] = v.y;
+            if (v.z < lo[2]) lo[2] = v.z;
+            if (v.z > hi[2]) hi[2] = v.z;
+        }
+        center[0] = (lo[0] + hi[0]) * 0.5f;
+        center[1] = (lo[1] + hi[1]) * 0.5f;
+        center[2] = (lo[2] + hi[2]) * 0.5f;
+        const float dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
+        halfDiag = 0.5f * sqrtf(dx * dx + dy * dy + dz * dz);
+    }
+
+    static void GetBufferBounds(const GfxVertexBuffer *b, TglVertexBuffer *g, uint32_t firstByte, uint32_t count,
+                                float center[3], float &halfDiag)
+    {
+        if (firstByte == 0 && count == g->vertexCount) {
+            if (!g->fullBoundsValid) {
+                ComputeSphere(b->vertices.data(), count, g->fullCenter, g->fullHalfDiag);
+                g->fullBoundsValid = true;
+            }
+            memcpy(center, g->fullCenter, sizeof(g->fullCenter));
+            halfDiag = g->fullHalfDiag;
+            return;
+        }
+        for (const SliceBounds &sb : g->slices) {
+            if (sb.firstByte == firstByte && sb.count == count) {
+                memcpy(center, sb.center, sizeof(sb.center));
+                halfDiag = sb.halfDiag;
+                return;
+            }
+        }
+        SliceBounds sb;
+        sb.firstByte = firstByte;
+        sb.count = count;
+        ComputeSphere((const GfxVertex *)((const uint8_t *)b->vertices.data() + firstByte), count, sb.center,
+                      sb.halfDiag);
+        g->slices.push_back(sb);
+        memcpy(center, sb.center, sizeof(sb.center));
+        halfDiag = sb.halfDiag;
+    }
+
     void ReadTexture(GfxTexture *t) override
     {
         TglTexture *g = (TglTexture *)t->gpu;
@@ -662,6 +866,8 @@ struct Executor : GfxExecutor {
             if (kind == GL_TEXTURE_CUBE_MAP)
                 glTexParameteri(kind, GL_TEXTURE_WRAP_R, wrap);
         }
+        if (unit < 2 && cache.stage[1 - unit].texture == g->id)
+            lastStageTexGen[1 - unit] = 0;
     }
 
     // ---- targets ----
@@ -820,6 +1026,7 @@ struct Executor : GfxExecutor {
                 cache.view.scissor[2] != (GLint)v.width || cache.view.scissor[3] != (GLint)v.height) {
                 glScissor(sx, sy, v.width, v.height);
                 cache.view.scissor[0] = -1;
+                lastViewportGen = 0;
                 lastState = nullptr;
             }
             glClear(mask);
@@ -909,41 +1116,57 @@ struct Executor : GfxExecutor {
     // fog depth, the infinite viewer and the reflection vector.
     void ApplyLighting(const GfxDrawState &s, const GfxLightState &ls, bool tl)
     {
+        const int lit = (!tl && s.lighting && !cpuLighting) ? 1 : 0;
+        const int csum = (s.specular && !lit && hasSecondaryColor) ? 1 : 0;
+        colorSum = csum != 0;
+        if (!lit) {
+            if (cache.light.lit == 0 && cache.light.colorSum == csum)
+                return;
+            cache.light.lit = 0;
+            cache.light.colorSum = csum;
+            lastLightGen = 0;
+            Toggle(GL_COLOR_SUM, csum != 0);
+            Toggle(GL_LIGHTING, false);
+            glDisable(GL_COLOR_MATERIAL);
+            return;
+        }
+        if (cache.light.lit == 1 && cache.light.colorSum == csum && lastLightGen == s.lightGen &&
+            lastLightViewGen == s.viewGen && lastLightPointsOff == pointsOff)
+            return;
         LightKey k;
         memset(&k, 0, sizeof(k));
-        k.lit = !tl && s.lighting && !cpuLighting;
-        k.colorSum = s.specular && !k.lit && hasSecondaryColor;
-        colorSum = k.colorSum;
-        if (k.lit) {
-            k.specular = s.specular;
-            k.localViewer = s.localViewer;
-            k.normalize = s.normalizeNormals;
-            k.colorVertex = s.colorVertex;
-            k.ambient = s.ambient;
-            k.sources[0] = s.diffuseSource;
-            k.sources[1] = s.specularSource;
-            k.sources[2] = s.ambientSource;
-            k.sources[3] = s.emissiveSource;
-            for (int i = 0; i < 8; i++)
-                k.enabled[i] = ls.lightEnabled[i] && !(pointsOff && ls.lights[i].type != GFX_LIGHT_DIRECTIONAL);
-            k.material = ls.material;
-            memcpy(k.lights, ls.lights, sizeof(k.lights));
-            k.view = s.view;
+        k.lit = 1;
+        k.colorSum = csum;
+        k.specular = s.specular;
+        k.localViewer = s.localViewer;
+        k.normalize = s.normalizeNormals;
+        k.colorVertex = s.colorVertex;
+        k.ambient = s.ambient;
+        k.sources[0] = s.diffuseSource;
+        k.sources[1] = s.specularSource;
+        k.sources[2] = s.ambientSource;
+        k.sources[3] = s.emissiveSource;
+        for (int i = 0; i < 8; i++) {
+            k.enabled[i] = ls.lightEnabled[i] && !(pointsOff && ls.lights[i].type != GFX_LIGHT_DIRECTIONAL);
+            if (k.enabled[i])
+                k.lights[i] = ls.lights[i];
         }
+        k.material = ls.material;
+        k.view = s.view;
+        lastLightGen = s.lightGen;
+        lastLightViewGen = s.viewGen;
+        lastLightPointsOff = pointsOff;
         if (!Changed(cache.light, k))
             return;
-        Toggle(GL_COLOR_SUM, k.colorSum);
-        Toggle(GL_LIGHTING, k.lit);
+        Toggle(GL_COLOR_SUM, false);
+        Toggle(GL_LIGHTING, true);
         glDisable(GL_COLOR_MATERIAL);
-        if (!k.lit)
-            return;
-        float view[16];
-        memcpy(view, &s.view, sizeof(view));
-        for (int r = 0; r < 4; r++)
-            view[r * 4 + 2] = -view[r * 4 + 2];
+        EnsureViewMirrored(s);
         glMatrixMode(GL_MODELVIEW);
-        glLoadMatrixf(view);
+        glLoadMatrixf(viewMirrored);
         memset(&cache.model, 0xff, sizeof(cache.model));
+        lastModelWorldGen = 0;
+        lastModelViewGen = 0;
 
         // One material colour can follow the vertex colour; an emissive one
         // with another is folded into the ambient term (exact but for the
@@ -1022,43 +1245,71 @@ struct Executor : GfxExecutor {
         glEnable(GL_LIGHTING);
     }
 
+    void EnsureViewMirrored(const GfxDrawState &s)
+    {
+        if (cachedViewGen == s.viewGen)
+            return;
+        memcpy(viewMirrored, &s.view, sizeof(viewMirrored));
+        for (int r = 0; r < 4; r++)
+            viewMirrored[r * 4 + 2] = -viewMirrored[r * 4 + 2];
+        cachedViewGen = s.viewGen;
+    }
+
     // Direct3D's row-vector matrices are OpenGL's column-major ones as they are.
     void ApplyMatrices(const GfxDrawState &s, bool tl, const GfxViewport &viewport)
     {
         const bool flip = target != NULL;
-        ModelKey mk;
-        memset(&mk, 0, sizeof(mk));
-        mk.tl = tl;
-        if (!tl) {
-            mk.world = s.world;
-            mk.view = s.view;
-        }
-        if (Changed(cache.model, mk)) {
-            glMatrixMode(GL_MODELVIEW);
-            if (tl) {
+        if (tl) {
+            if (cache.model.tl != 1) {
+                cache.model.tl = 1;
+                lastModelWorldGen = 0;
+                lastModelViewGen = 0;
+                glMatrixMode(GL_MODELVIEW);
                 glLoadIdentity();
+            }
+        } else if (cache.model.tl != 0 || lastModelWorldGen != s.worldGen || lastModelViewGen != s.viewGen) {
+            lastModelWorldGen = s.worldGen;
+            lastModelViewGen = s.viewGen;
+            cache.model.tl = 0;
+            EnsureViewMirrored(s);
+            glMatrixMode(GL_MODELVIEW);
+            if (s.worldIdentity) {
+                glLoadMatrixf(viewMirrored);
             } else {
                 float m[16];
-                Multiply(s.world, s.view, m);
+                const float *pa = &s.world._11, *pb = viewMirrored;
                 for (int r = 0; r < 4; r++)
-                    m[r * 4 + 2] = -m[r * 4 + 2];
+                    for (int c = 0; c < 4; c++)
+                        m[r * 4 + c] = pa[r * 4] * pb[c] + pa[r * 4 + 1] * pb[4 + c] +
+                                       pa[r * 4 + 2] * pb[8 + c] + pa[r * 4 + 3] * pb[12 + c];
                 glLoadMatrixf(m);
             }
         }
+        float pw, ph;
+        if (tl) {
+            int lw = target == NULL ? (s.screenW > 0 ? s.screenW : (directPresent && capW > 0 ? capW : targetW)) : targetW;
+            int lh = target == NULL ? (s.screenH > 0 ? s.screenH : (directPresent && capH > 0 ? capH : targetH)) : targetH;
+            pw = (float)lw;
+            ph = (float)lh;
+        } else {
+            pw = (float)viewport.width;
+            ph = (float)viewport.height;
+        }
+        if (lastProjGen == s.projGen && lastProjTL == tl && lastProjFlip == flip && lastProjW == pw && lastProjH == ph)
+            return;
+        lastProjGen = s.projGen;
+        lastProjTL = tl;
+        lastProjFlip = flip;
+        lastProjW = pw;
+        lastProjH = ph;
         ProjKey pk;
         memset(&pk, 0, sizeof(pk));
         pk.tl = tl;
         pk.flip = flip;
-        if (tl) {
-            int lw = target == NULL ? (s.screenW > 0 ? s.screenW : (directPresent && capW > 0 ? capW : targetW)) : targetW;
-            int lh = target == NULL ? (s.screenH > 0 ? s.screenH : (directPresent && capH > 0 ? capH : targetH)) : targetH;
-            pk.w = (float)lw;
-            pk.h = (float)lh;
-        } else {
-            pk.w = (float)viewport.width;
-            pk.h = (float)viewport.height;
+        pk.w = pw;
+        pk.h = ph;
+        if (!tl)
             pk.projection = s.projection;
-        }
         if (!Changed(cache.proj, pk))
             return;
         glMatrixMode(GL_PROJECTION);
@@ -1097,7 +1348,7 @@ struct Executor : GfxExecutor {
         GfxTexture *textures[2];
         for (int i = 0; i < 2; i++) {
             textures[i] = Gfx_DrawnTexture(s.stages[i].texture);
-            if (textures[i] != NULL)
+            if (textures[i] != NULL && (textures[i]->gpu == NULL || textures[i]->dirty))
                 Ensure(textures[i]);
         }
         const int wantedFog = WantedFogUnit(s);
@@ -1106,14 +1357,46 @@ struct Executor : GfxExecutor {
                 // Leave this unit configured for EmulateFog; keep cache.stage[i] invalid
                 // so it is cleanly disabled or reconfigured once fog leaves this unit.
                 cache.stage[i].env.kind = -1;
+                lastStageEnvGen[i] = 0;
+                lastStageTexGen[i] = 0;
                 continue;
             }
             if (fogUnit == i) {
                 memset(&cache.stage[i], 0xff, sizeof(cache.stage[i]));
+                lastStageEnvGen[i] = 0;
+                lastStageTexGen[i] = 0;
                 fogUnit = -1;
             }
+            const bool sp = i == 0 && smoothPoint;
+            const bool envMatch = lastStageEnvGen[i] == s.stageEnvGen[i] && lastStageTL == tl &&
+                                  cache.stage[i].env.kind >= 0;
+            const bool texMatch = lastStageTexGen[i] == s.stageTexGen[i] && (i != 0 || lastStageSmooth == smoothPoint);
+            if (envMatch && texMatch)
+                continue;
             const GfxStageState &st = s.stages[i];
             GfxTexture *t = textures[i];
+            if (envMatch) {
+                if (cache.stage[i].env.kind == 0) {
+                    lastStageTexGen[i] = s.stageTexGen[i];
+                    continue;
+                }
+                const int newKind = t != NULL && (t->flags & GFX_TEXTURE_CUBE) ? 2 : 1;
+                if (newKind == cache.stage[i].env.kind) {
+                    GLenum kind = newKind == 2 ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+                    GLuint tex = t != NULL ? ((TglTexture *)t->gpu)->id : white;
+                    bool unitActive = false;
+                    if (cache.stage[i].texture != tex) {
+                        glActiveTexture(GL_TEXTURE0 + i);
+                        unitActive = true;
+                        glBindTexture(kind, tex);
+                        cache.stage[i].texture = tex;
+                    }
+                    if (t != NULL)
+                        SetSampler(i, t, st, kind, unitActive, sp);
+                    lastStageTexGen[i] = s.stageTexGen[i];
+                    continue;
+                }
+            }
             StageEnvKey env;
             memset(&env, 0, sizeof(env));
             GLuint tex = 0;
@@ -1141,6 +1424,8 @@ struct Executor : GfxExecutor {
                     glDisable(GL_TEXTURE_2D);
                     glDisable(GL_TEXTURE_CUBE_MAP);
                     cache.stage[i].texture = 0;
+                    lastStageEnvGen[i] = s.stageEnvGen[i];
+                    lastStageTexGen[i] = s.stageTexGen[i];
                     continue;
                 }
                 glDisable(env.kind == 2 ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP);
@@ -1181,8 +1466,12 @@ struct Executor : GfxExecutor {
                 cache.stage[i].texture = tex;
             }
             if (env.kind != 0 && t != NULL)
-                SetSampler(i, t, st, kind, unitActive, i == 0 && smoothPoint);
+                SetSampler(i, t, st, kind, unitActive, sp);
+            lastStageEnvGen[i] = s.stageEnvGen[i];
+            lastStageTexGen[i] = s.stageTexGen[i];
         }
+        lastStageTL = tl;
+        lastStageSmooth = smoothPoint;
     }
 
     void SetArray(int index, GLenum array, bool on)
@@ -1196,6 +1485,55 @@ struct Executor : GfxExecutor {
             glDisableClientState(array);
     }
 
+    void SetTexCoord1Array(bool on)
+    {
+        if (arrays[3] == (int)on)
+            return;
+        arrays[3] = on;
+        ClientTexUnit(1);
+        if (on)
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        else
+            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    }
+
+    void EnsureLightAnalysis(const GfxDrawState &s, const GfxLightState &ls)
+    {
+        if (laGen == s.lightGen)
+            return;
+        laGen = s.lightGen;
+        laPointCount = 0;
+        int pointCount = 0;
+        bool dirDiffuse = false, hasSpot = false;
+        float amb[4];
+        Color(s.ambient, amb);
+        for (int i = 0; i < 8; i++) {
+            if (!ls.lightEnabled[i])
+                continue;
+            const GfxLight &l = ls.lights[i];
+            if (l.type == GFX_LIGHT_DIRECTIONAL) {
+                if (l.diffuse.r > 0.0f || l.diffuse.g > 0.0f || l.diffuse.b > 0.0f)
+                    dirDiffuse = true;
+                for (int c = 0; c < 3; c++)
+                    amb[c] += (&l.ambient.r)[c];
+            } else {
+                laPointIdx[laPointCount++] = i;
+                if (l.type == GFX_LIGHT_SPOT)
+                    hasSpot = true;
+                else if (l.type == GFX_LIGHT_POINT)
+                    pointCount++;
+            }
+        }
+        laHasPointLight = laPointCount > 0;
+        laLitLightsOk = !hasSpot && !dirDiffuse && pointCount == 1;
+        laHasFlat = !dirDiffuse && s.ambientSource == GFX_MCS_MATERIAL && s.diffuseSource == GFX_MCS_MATERIAL;
+        if (laHasFlat) {
+            for (int c = 0; c < 3; c++)
+                laFlat[c] = std::max(0.0f, (&ls.material.ambient.r)[c] * amb[c] * 255.0f);
+            laFlat[3] = std::clamp(ls.material.diffuse.a, 0.0f, 1.0f) * 255.0f;
+        }
+    }
+
     // ---- frame execution ----
 
     // Direct3D 7's vertex lighting in world space for draws whose emissive
@@ -1205,7 +1543,8 @@ struct Executor : GfxExecutor {
     // OPENCMR2_TINYGL_CPU_LIGHTING lights all such draws here,
     // OPENCMR2_TINYGL_GL_LIGHTING none. Specular is omitted because these draws
     // are lit without it. OPENCMR2_TINYGL_NO_GLSL lights here what LitProgram would.
-    static void LightVertices(const GfxDrawState &s, const GfxLightState &ls, const GfxVertex *v, uint32_t count, Vertex *out)
+    static void LightVertices(const GfxDrawState &s, const GfxLightState &ls, const GfxVertex *v, uint32_t count,
+                              Vertex *out)
     {
         struct Light { const GfxLight *l; float dir[3], range2, cosInner, cosOuter; };
         Light lights[8];
@@ -1307,59 +1646,30 @@ struct Executor : GfxExecutor {
         }
     }
 
-    // Out of every point light's reach, a draw lit with the vertex colour as
-    // emission and no directional diffuse light is the vertex colour plus a
-    // constant: false, or that constant (0..255) and the alpha in out.
-    static bool FlatEmissive(const GfxDrawState &s, const GfxLightState &ls, float out[4])
-    {
-        if (s.ambientSource != GFX_MCS_MATERIAL || s.diffuseSource != GFX_MCS_MATERIAL)
-            return false;
-        float a[4];
-        Color(s.ambient, a);
-        for (int i = 0; i < 8; i++) {
-            const GfxLight &l = ls.lights[i];
-            if (!ls.lightEnabled[i] || l.type != GFX_LIGHT_DIRECTIONAL)
-                continue;
-            if (l.diffuse.r > 0.0f || l.diffuse.g > 0.0f || l.diffuse.b > 0.0f)
-                return false;
-            for (int c = 0; c < 3; c++)
-                a[c] += (&l.ambient.r)[c];
-        }
-        for (int c = 0; c < 3; c++)
-            out[c] = std::max(0.0f, (&ls.material.ambient.r)[c] * a[c] * 255.0f);
-        out[3] = std::clamp(ls.material.diffuse.a, 0.0f, 1.0f) * 255.0f + 0.5f;
-        return true;
-    }
-
-    // Stage draws near the car only (texture times vertex colour, one point
-    // light, no fog); others stay in LightVertices.
-    bool LitShape(const GfxDrawState &s, const GfxLightState &ls) const
+    // Stage draws with texture times vertex colour and no fog: FlatShape for
+    // constant-ambient draws, LitShape when also near one point light.
+    bool FlatShape(const GfxDrawState &s) const
     {
         const GfxStageState &a = s.stages[0];
         auto texDiffuse = [](int op, int x, int y) {
             return op == GFX_TOP_MODULATE &&
                    ((x == GFX_TA_TEXTURE && y == GFX_TA_DIFFUSE) || (x == GFX_TA_DIFFUSE && y == GFX_TA_TEXTURE));
         };
-        if (litProgram == 0 || fogKind != FOG_OFF || emulatedFog.kind != FOG_OFF || s.specular || s.normalizeNormals || s.ambientSource != GFX_MCS_MATERIAL ||
-            s.diffuseSource != GFX_MCS_MATERIAL || !texDiffuse(a.colorOp, a.colorArg1, a.colorArg2) ||
-            !texDiffuse(a.alphaOp, a.alphaArg1, a.alphaArg2) || s.stages[1].colorOp != GFX_TOP_DISABLE ||
-            cache.stage[0].env.kind != 1 || cache.stage[0].env.reflect || cache.stage[0].env.transform)
-            return false;
-        int points = 0;
-        for (int i = 0; i < 8; i++) {
-            const GfxLight &l = ls.lights[i];
-            if (!ls.lightEnabled[i])
-                continue;
-            const bool diffuse = l.diffuse.r > 0.0f || l.diffuse.g > 0.0f || l.diffuse.b > 0.0f;
-            if (l.type == GFX_LIGHT_SPOT || (l.type == GFX_LIGHT_DIRECTIONAL && diffuse))
-                return false;
-            points += l.type == GFX_LIGHT_POINT;
-        }
-        return points == 1;
+        return litProgram != 0 && fogKind == FOG_OFF && emulatedFog.kind == FOG_OFF && !s.specular &&
+               s.ambientSource == GFX_MCS_MATERIAL && s.diffuseSource == GFX_MCS_MATERIAL &&
+               texDiffuse(a.colorOp, a.colorArg1, a.colorArg2) && texDiffuse(a.alphaOp, a.alphaArg1, a.alphaArg2) &&
+               s.stages[1].colorOp == GFX_TOP_DISABLE && cache.stage[0].env.kind == 1 && !cache.stage[0].env.reflect &&
+               !cache.stage[0].env.transform;
+    }
+
+    bool LitShape(const GfxDrawState &s) const
+    {
+        return !s.normalizeNormals && laLitLightsOk && FlatShape(s);
     }
 
     void LitUniforms(const GfxDrawState &s, const GfxLightState &ls)
     {
+        litMode = 1;
         float u[5][4] = {}, base[4];
         Color(s.ambient, base);
         const GfxColorValue &ma = ls.material.ambient, &md = ls.material.diffuse;
@@ -1384,29 +1694,68 @@ struct Executor : GfxExecutor {
         u[4][3] = std::clamp(md.a, 0.0f, 1.0f);
         if (Changed(litWorld, s.world))
             glUniformMatrix4fv(uWorld, 1, GL_FALSE, &s.world._11);
-        if (Changed(litLight, u))
-            for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
+            if (Changed(litLight[i], u[i]))
                 glUniform4fv(uLight[i], 1, u[i]);
     }
 
-    // Whether a point or spot light reaches the box lo..hi (model space).
-    static bool NearPointLight(const GfxDrawState &s, const GfxLightState &ls, const float lo[3], const float hi[3])
+    // Runs LitProgram with point attenuation forced off (step(dd, -1) == 0,
+    // safe l1.x == 1) so FlatEmissive static VBOs stay on the GPU without
+    // switching programs between near and far stage sectors.
+    void LitUniformsFlat(const GfxDrawState &s)
     {
+        if (litMode == 2 && litFlatGen == s.lightGen)
+            return;
+        litMode = 2;
+        litFlatGen = s.lightGen;
+        static const float kInv255 = 1.0f / 255.0f;
+        float u[5][4] = {
+            { 0.0f, 0.0f, 0.0f, -1.0f },
+            { 1.0f, 0.0f, 0.0f, 0.0f },
+            { laFlat[0] * kInv255, laFlat[1] * kInv255, laFlat[2] * kInv255, 0.0f },
+            { 0.0f, 0.0f, 0.0f, 0.0f },
+            { 0.0f, 0.0f, 0.0f, std::clamp(laFlat[3] * kInv255, 0.0f, 1.0f) }
+        };
+        for (int i = 0; i < 5; i++)
+            if (Changed(litLight[i], u[i]))
+                glUniform4fv(uLight[i], 1, u[i]);
+    }
+
+    float WorldScale(const GfxDrawState &s)
+    {
+        if (s.worldIdentity)
+            return 1.0f;
+        if (cachedWorldScaleGen == s.worldGen)
+            return cachedWorldScale;
         const GfxMatrix &m = s.world;
-        const float c[3] = { (lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f };
-        const float w[3] = { c[0] * m._11 + c[1] * m._21 + c[2] * m._31 + m._41, c[0] * m._12 + c[1] * m._22 + c[2] * m._32 + m._42,
-                             c[0] * m._13 + c[1] * m._23 + c[2] * m._33 + m._43 };
-        float scale = 0.0f;
+        float scale2 = 0.0f;
         for (int r = 0; r < 3; r++) {
             const float *row = &m._11 + r * 4;
-            scale = std::max(scale, sqrtf(row[0] * row[0] + row[1] * row[1] + row[2] * row[2]));
+            scale2 = std::max(scale2, row[0] * row[0] + row[1] * row[1] + row[2] * row[2]);
         }
-        const float dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
-        const float radius = 0.5f * sqrtf(dx * dx + dy * dy + dz * dz) * scale;
-        for (int i = 0; i < 8; i++) {
-            const GfxLight &l = ls.lights[i];
-            if (!ls.lightEnabled[i] || l.type == GFX_LIGHT_DIRECTIONAL)
-                continue;
+        cachedWorldScale = sqrtf(scale2);
+        cachedWorldScaleGen = s.worldGen;
+        return cachedWorldScale;
+    }
+
+    // Whether a point or spot light reaches the model-space sphere (c, halfDiag).
+    bool NearPointLightSphere(const GfxDrawState &s, const GfxLightState &ls, const float c[3], float halfDiag,
+                              float scale) const
+    {
+        float w[3];
+        if (s.worldIdentity) {
+            w[0] = c[0];
+            w[1] = c[1];
+            w[2] = c[2];
+        } else {
+            const GfxMatrix &m = s.world;
+            w[0] = c[0] * m._11 + c[1] * m._21 + c[2] * m._31 + m._41;
+            w[1] = c[0] * m._12 + c[1] * m._22 + c[2] * m._32 + m._42;
+            w[2] = c[0] * m._13 + c[1] * m._23 + c[2] * m._33 + m._43;
+        }
+        const float radius = halfDiag * scale;
+        for (int k = 0; k < laPointCount; k++) {
+            const GfxLight &l = ls.lights[laPointIdx[k]];
             const float px = l.position.x - w[0], py = l.position.y - w[1], pz = l.position.z - w[2], reach = l.range + radius;
             if (px * px + py * py + pz * pz <= reach * reach)
                 return true;
@@ -1422,7 +1771,7 @@ struct Executor : GfxExecutor {
         if (!on && fogUnit == 2)
             fogUnit = -1;
         glActiveTexture(GL_TEXTURE2);
-        glClientActiveTexture(GL_TEXTURE2);
+        ClientTexUnit(2);
         Toggle(GL_TEXTURE_2D, on);
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
         if (on)
@@ -1461,8 +1810,11 @@ struct Executor : GfxExecutor {
             glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, color);
             fogUnit = unit;
             fogColor = emulatedFog.color;
-            if (unit < 2)
+            if (unit < 2) {
                 memset(&cache.stage[unit], 0xff, sizeof(cache.stage[unit]));
+                lastStageEnvGen[unit] = 0;
+                lastStageTexGen[unit] = 0;
+            }
         } else if (fogColor != emulatedFog.color) {
             glActiveTexture(GL_TEXTURE0 + unit);
             float color[4];
@@ -1470,7 +1822,7 @@ struct Executor : GfxExecutor {
             glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, color);
             fogColor = emulatedFog.color;
         }
-        glClientActiveTexture(GL_TEXTURE0 + unit);
+        ClientTexUnit(unit);
         glTexCoordPointer(2, GL_FLOAT, stride, v->fogUV);
     }
 
@@ -1532,19 +1884,28 @@ struct Executor : GfxExecutor {
         const bool smoothPoint = tl && ScaledPointDraw(frame, c, s);
         const bool changed = &s != lastState || tl != lastTL || smoothPoint != lastSmoothPoint;
         if (changed) {
-            int effW = s.screenW > 0 ? s.screenW : (directPresent ? capW : 0);
-            int effH = s.screenH > 0 ? s.screenH : (directPresent ? capH : 0);
-            GfxViewport v = ToTarget(s.viewport, effW, effH, target == NULL, targetW, targetH);
-            GLint ox = target == NULL ? backX : 0;
-            GLint oy = target == NULL ? backY : 0;
-            if (tl)
-                SetViewport(ox, oy, targetW, targetH, 0.0f, 1.0f, v, ox, oy);
-            else
-                SetViewport(ox + v.x, oy + Y(v), v.width, v.height, v.minZ, v.maxZ, v, ox, oy);
-            ApplyRaster(s);
-            ApplyFog(s, tl);
+            if (lastViewportGen != s.viewportGen || tl != lastTL) {
+                int effW = s.screenW > 0 ? s.screenW : (directPresent ? capW : 0);
+                int effH = s.screenH > 0 ? s.screenH : (directPresent ? capH : 0);
+                GfxViewport v = ToTarget(s.viewport, effW, effH, target == NULL, targetW, targetH);
+                GLint ox = target == NULL ? backX : 0;
+                GLint oy = target == NULL ? backY : 0;
+                if (tl)
+                    SetViewport(ox, oy, targetW, targetH, 0.0f, 1.0f, v, ox, oy);
+                else
+                    SetViewport(ox + v.x, oy + Y(v), v.width, v.height, v.minZ, v.maxZ, v, ox, oy);
+                drawViewport = v;
+                lastViewportGen = s.viewportGen;
+            }
+            if (lastRasterGen != s.rasterGen) {
+                ApplyRaster(s);
+                lastRasterGen = s.rasterGen;
+            }
+            if (lastFogGen != s.fogGen || tl != lastTL) {
+                ApplyFog(s, tl);
+                lastFogGen = s.fogGen;
+            }
             ApplyStages(s, tl, smoothPoint);
-            drawViewport = v;
             lastState = &s;
             lastTL = tl;
             lastSmoothPoint = smoothPoint;
@@ -1552,24 +1913,119 @@ struct Executor : GfxExecutor {
 
         // Draws lit with the vertex colour as emission (the stage) get the car's
         // point lights only within their range, which TinyGL lacks: near them
-        // they are lit here, elsewhere without those lights (here too when
-        // that leaves the vertex colour plus a constant, else by TinyGL).
+        // they are lit in GLSL (or on the CPU), elsewhere by FlatShape GLSL /
+        // unlit VBO when possible, else on the CPU or by TinyGL.
         static const char *mode = getenv("OPENCMR2_TINYGL_GL_LIGHTING") ? "gl" : getenv("OPENCMR2_TINYGL_CPU_LIGHTING") ? "cpu" : "";
         const bool emissive = !tl && s.lighting && s.colorVertex && s.emissiveSource == GFX_MCS_COLOR1 && *mode != 'g';
-        bool hasPointLight = false;
-        if (emissive && *mode != 'c') {
-            for (int i = 0; i < 8; i++)
-                if (ls.lightEnabled[i] && ls.lights[i].type != GFX_LIGHT_DIRECTIONAL) {
-                    hasPointLight = true;
-                    break;
-                }
-        }
-        const bool needBounds = hasPointLight;
+        if (emissive)
+            EnsureLightAnalysis(s, ls);
+        const bool hasPointLight = emissive && *mode != 'c' && laHasPointLight;
         const bool needSpec = s.specular && hasSecondaryColor;
         const bool fogCoord = fogKind == FOG_SPECULAR || fogKind == FOG_W;
         const bool needEmulatedFog = emulatedFog.kind != FOG_OFF;
-        const bool depthFog = !tl && emulatedFog.kind == FOG_DEPTH;
         const bool needStage1 = s.stages[0].colorOp != GFX_TOP_DISABLE && s.stages[1].colorOp != GFX_TOP_DISABLE;
+        const bool set0 = (s.stages[0].texCoordIndex & 0xffff) == 1, set1 = (s.stages[1].texCoordIndex & 0xffff) == 1;
+
+        // Static VBO fast path: skip per-frame vertex conversion, AABB scan, and
+        // CPU FlatEmissive loops when the draw can stream directly from its VBO.
+        // Avoid glDrawArrays >= 1000 on VBOs (TinyGL caps non-indexed VBO draws),
+        // and bind VBO pointers at offset 0 (rebasing indices for sliced draws).
+        const uint32_t firstVertex = c.buffer != NULL ? c.firstVertexByte / (uint32_t)sizeof(StaticVertex) : 0;
+        if (hasVBO && !tl && c.buffer != NULL && !needEmulatedFog && !fogCoord && !needSpec &&
+            (c.firstIndex != ~0u ? (firstVertex + c.vertexCount <= 65536u) : (c.vertexCount < 1000))) {
+            TglVertexBuffer *g = (TglVertexBuffer *)c.buffer->gpu;
+            if (g == nullptr || g->version != c.buffer->version)
+                g = EnsureVertexBuffer(c.buffer);
+            bool full = false;
+            if (emissive) {
+                if (*mode == 'c') {
+                    full = true;
+                } else if (hasPointLight) {
+                    float center[3], halfDiag;
+                    GetBufferBounds(c.buffer, g, c.firstVertexByte, c.vertexCount, center, halfDiag);
+                    full = NearPointLightSphere(s, ls, center, halfDiag, WorldScale(s));
+                }
+            }
+            const bool hasFlat = !full && emissive && laHasFlat;
+            const bool glslFull = full && *mode != 'c' && LitShape(s);
+            const bool flatNoop = hasFlat && laFlat[0] == 0.0f && laFlat[1] == 0.0f && laFlat[2] == 0.0f &&
+                                  laFlat[3] >= 255.0f && g->opaqueAlpha;
+            const bool glslFlat = hasFlat && !flatNoop && *mode != 'c' && FlatShape(s);
+            if ((!full || glslFull) && (!hasFlat || flatNoop || glslFlat)) {
+                const bool cpu = full || hasFlat;
+                if (changed || cpu != cpuLighting || (emissive && !cpu) != pointsOff) {
+                    cpuLighting = cpu;
+                    pointsOff = emissive && !cpu;
+                    ApplyLighting(s, ls, false);
+                    ApplyMatrices(s, false, drawViewport);
+                }
+                const bool glsl = glslFull || glslFlat;
+                UseProgram(glsl);
+                if (glslFull)
+                    LitUniforms(s, ls);
+                else if (glslFlat)
+                    LitUniformsFlat(s);
+                if (fogUnit2)
+                    FogUnit2(false);
+                SetArray(0, GL_SECONDARY_COLOR_ARRAY, false);
+                SetArray(1, GL_FOG_COORDINATE_ARRAY, false);
+                const bool needReflect = (cache.stage[0].env.kind > 0 && cache.stage[0].env.reflect) ||
+                                         (cache.stage[1].env.kind > 0 && cache.stage[1].env.reflect);
+                const bool needNormal = glsl || (!cpu && s.lighting) || needReflect;
+                SetArray(2, GL_NORMAL_ARRAY, needNormal);
+                SetTexCoord1Array(needStage1);
+                const bool sameVbo = boundVboPtrsValid && boundVbo == g->vbo;
+                if (!sameVbo || boundSet0 != set0 || (needNormal && !boundVboHasNormal) ||
+                    (needStage1 && (!boundVboHasUv1 || boundSet1 != set1))) {
+                    const GLsizei stride = sizeof(StaticVertex);
+                    if (boundVbo != g->vbo) {
+                        glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
+                        boundVbo = g->vbo;
+                    }
+                    if (!sameVbo) {
+                        glVertexPointer(3, GL_FLOAT, stride, (const void *)offsetof(StaticVertex, pos));
+                        glColorPointer(4, GL_UNSIGNED_BYTE, stride, (const void *)offsetof(StaticVertex, color));
+                        boundVboHasNormal = false;
+                        boundVboHasUv1 = false;
+                        boundVboPtrsValid = true;
+                    }
+                    if (!sameVbo || boundSet0 != set0) {
+                        ClientTexUnit(0);
+                        glTexCoordPointer(2, GL_FLOAT, stride, (const void *)(offsetof(StaticVertex, uv) + (set0 ? 8 : 0)));
+                        boundSet0 = set0;
+                    }
+                    if (needNormal && !boundVboHasNormal) {
+                        glNormalPointer(GL_FLOAT, stride, (const void *)offsetof(StaticVertex, normal));
+                        boundVboHasNormal = true;
+                    }
+                    if (needStage1 && (!boundVboHasUv1 || boundSet1 != set1)) {
+                        ClientTexUnit(1);
+                        glTexCoordPointer(2, GL_FLOAT, stride, (const void *)(offsetof(StaticVertex, uv) + (set1 ? 8 : 0)));
+                        boundSet1 = set1;
+                        boundVboHasUv1 = true;
+                    }
+                }
+                if (c.firstIndex != ~0u) {
+                    const uint16_t *idx = &frame.indices[c.firstIndex];
+                    if (firstVertex != 0) {
+                        rebasedIndices.resize(c.indexCount);
+                        uint16_t *out = rebasedIndices.data();
+                        const uint16_t bias = (uint16_t)firstVertex;
+                        for (uint32_t i = 0; i < c.indexCount; i++)
+                            out[i] = (uint16_t)(idx[i] + bias);
+                        idx = out;
+                    }
+                    glDrawElements(PrimitiveMode(c.primitive), (GLsizei)c.indexCount, GL_UNSIGNED_SHORT, idx);
+                } else {
+                    glDrawArrays(PrimitiveMode(c.primitive), (GLint)firstVertex, (GLsizei)c.vertexCount);
+                }
+                return;
+            }
+        }
+
+        UnbindVbo();
+        const bool needBounds = hasPointLight;
+        const bool depthFog = !tl && emulatedFog.kind == FOG_DEPTH;
         const float invFogRange = (emulatedFog.kind == FOG_DEPTH || emulatedFog.kind == FOG_W)
                                       ? 1.0f / (emulatedFog.end - emulatedFog.start)
                                       : 0.0f;
@@ -1579,7 +2035,6 @@ struct Executor : GfxExecutor {
         const uint8_t *base =
             (c.buffer != NULL ? (const uint8_t *)c.buffer->vertices.data() : frame.vertices.data()) + c.firstVertexByte;
         scratch.resize(c.vertexCount);
-        const bool set0 = (s.stages[0].texCoordIndex & 0xffff) == 1, set1 = (s.stages[1].texCoordIndex & 0xffff) == 1;
         float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
         float wvz[4];
         if (depthFog) {
@@ -1664,39 +2119,58 @@ struct Executor : GfxExecutor {
                 }
             }
         }
-        const bool full = emissive && (*mode == 'c' || (hasPointLight && NearPointLight(s, ls, lo, hi)));
-        float flat[4];
-        const bool cpu = full || (emissive && FlatEmissive(s, ls, flat));
+        bool full = false;
+        if (emissive) {
+            if (*mode == 'c') {
+                full = true;
+            } else if (hasPointLight) {
+                const float c3[3] = { (lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f };
+                const float dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
+                full = NearPointLightSphere(s, ls, c3, 0.5f * sqrtf(dx * dx + dy * dy + dz * dz), WorldScale(s));
+            }
+        }
+        const bool cpu = full || (emissive && laHasFlat);
         if (changed || cpu != cpuLighting || (emissive && !cpu) != pointsOff) {
             cpuLighting = cpu;
             pointsOff = emissive && !cpu;
             ApplyLighting(s, ls, tl);
             ApplyMatrices(s, tl, drawViewport);
         }
-        const bool glsl = full && *mode != 'c' && LitShape(s, ls);
+        const bool glsl = full && *mode != 'c' && LitShape(s);
         UseProgram(glsl);
         if (glsl)
             LitUniforms(s, ls);
         else if (full)
             LightVertices(s, ls, (const GfxVertex *)base, c.vertexCount, dst);
-        else if (cpu)
+        else if (cpu) {
+            const uint8_t flatAlpha = (uint8_t)(laFlat[3] + 0.5f);
             for (uint32_t i = 0; i < c.vertexCount; i++) {
                 uint8_t *col = dst[i].color;
                 for (int k = 0; k < 3; k++)
-                    col[k] = (uint8_t)std::min(255.0f, col[k] + flat[k]);
-                col[3] = (uint8_t)flat[3];
+                    col[k] = (uint8_t)std::min(255.0f, col[k] + laFlat[k]);
+                col[3] = flatAlpha;
             }
+        }
         const GLsizei stride = sizeof(Vertex);
+        const bool needReflect = !tl && ((cache.stage[0].env.kind > 0 && cache.stage[0].env.reflect) ||
+                                         (cache.stage[1].env.kind > 0 && cache.stage[1].env.reflect));
+        const bool needNormal = !tl && (glsl || (!cpu && s.lighting) || needReflect);
+        SetArray(2, GL_NORMAL_ARRAY, needNormal);
         glVertexPointer(4, GL_FLOAT, stride, dst->pos);
-        glNormalPointer(GL_FLOAT, stride, dst->normal);
+        if (needNormal || vboStaleClientPtrs)
+            glNormalPointer(GL_FLOAT, stride, dst->normal);
         glColorPointer(4, GL_UNSIGNED_BYTE, stride, dst->color);
         const int fogStage = needEmulatedFog ? WantedFogUnit(s) : -1;
-        for (int i = 0; i < 2; i++) {
-            if (i == fogStage)
-                continue;
-            glClientActiveTexture(GL_TEXTURE0 + i);
-            glTexCoordPointer(2, GL_FLOAT, stride, dst->uv[i]);
+        SetTexCoord1Array(needStage1 || fogStage == 1);
+        if (fogStage != 0) {
+            ClientTexUnit(0);
+            glTexCoordPointer(2, GL_FLOAT, stride, dst->uv[0]);
         }
+        if ((needStage1 || vboStaleClientPtrs) && fogStage != 1) {
+            ClientTexUnit(1);
+            glTexCoordPointer(2, GL_FLOAT, stride, dst->uv[1]);
+        }
+        vboStaleClientPtrs = false;
         if (needEmulatedFog || fogUnit2)
             EmulateFog(s, stride, dst);
         SetArray(0, GL_SECONDARY_COLOR_ARRAY, colorSum);
@@ -1718,6 +2192,10 @@ struct Executor : GfxExecutor {
         if (context == nullptr)
             return;
         AdoptWindowSize(stretch);
+        if (hasVBO) {
+            for (GfxVertexBuffer *b : frame.buffers)
+                EnsureVertexBuffer(b);
+        }
         lastState = nullptr;
         for (const GfxCommand &c : frame.commands) {
             if (c.type == GFX_CMD_TARGET)
@@ -1728,6 +2206,7 @@ struct Executor : GfxExecutor {
                 Draw(frame, c);
             // GFX_CMD_BACKDROP: distance fade is not implemented on TinyGL.
         }
+        UnbindVbo();
         SetTarget(NULL);
         if (present)
             Present(readback, vsync, stretch);
@@ -1822,6 +2301,7 @@ struct Executor : GfxExecutor {
                     glClear(GL_COLOR_BUFFER_BIT);
                 }
                 cache.view.scissor[0] = -1;
+                lastViewportGen = 0;
                 lastState = nullptr;
             }
         } else {
