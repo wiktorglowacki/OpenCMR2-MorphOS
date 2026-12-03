@@ -1,0 +1,104 @@
+; $VER: OpenCMR2.install 1.7.0 (16.11.2026)
+; MorphOS installer for OpenCMR2.
+;
+; NOVICE installs to the default drawer without choosing a drawer. AVERAGE and EXPERT
+; can choose the destination and game data.
+;
+; The program, icon and docs sit beside this script: unpack the archive, then
+; double-click OpenCMR2.install (or run MOSSYS:C/Installer OpenCMR2.install).
+
+(set @app-name "OpenCMR2")
+(set #app-version "1.7.0")
+(set #min-major 3)
+(set #min-revision 20)
+
+(set #src (pathonly @icon))
+(if (= #src "")
+  (abort (cat "Cannot find the drawer the installer was started from.\n\n"
+              "Start OpenCMR2.install from its icon, or pass the full path:\n"
+              "  MOSSYS:C/Installer <drawer>/OpenCMR2.install")))
+(set @execute-dir #src)
+
+(set #morphos (getversion "MORPHOS" (resident)))
+(if (< #morphos (+ (* #min-major 65536) #min-revision))
+  (abort (cat "OpenCMR2 " #app-version " needs MorphOS "
+              #min-major "." #min-revision " or newer.\n\n"
+              "This system reports MorphOS "
+              (/ #morphos 65536) "." (BITAND #morphos 65535) ".")))
+
+(welcome (cat "OpenCMR2 " #app-version " for MorphOS\n\n"
+              "Play Colin McRae Rally 2.0 on MorphOS with SDL3 and TinyGL.\n\n"
+              "The installer copies the program and about 600 MB of game data from your original PC CD."))
+(set #parent "Work:Games")
+(if (> @user-level 0)
+  (set #parent
+    (askdir
+      (prompt "Where should OpenCMR2 be installed?")
+      (help "Work:Games is the usual place for games.  The installer creates an OpenCMR2 drawer in the drawer you choose.")
+      (default #parent)
+      (newpath))))
+(set #dest (tackon #parent "OpenCMR2"))
+
+(set @default-dest #dest)
+(if (= @pretend 1)
+  (exit (cat "Pretend mode: no files were changed.\n\nThe real installer would use " #dest ".")))
+
+(if (= (exists #parent (noreq)) 0)
+  (makedir #parent
+    (prompt (cat "Creating " #parent))
+    (help "The installer creates the Games drawer.")))
+(if (= (exists #dest (noreq)) 0)
+  (makedir #dest
+    (prompt (cat "Creating " #dest))
+    (help "The installer creates the game drawer.")))
+
+(complete 10)
+(if (<> #src #dest)
+  (copyfiles
+  (prompt (cat "Installing " @app-name " " #app-version))
+  (help "Copies the program, icon and docs.  The game keeps its settings and saves next to the program.")
+  (source #src)
+  (dest #dest)
+  (choices "opencmr2" "opencmr2.info" "README-MorphOS.txt" "LICENSE")))
+(complete 60)
+
+; Game data: five folders from the PC CD, copied into Data/.
+(set #cd "")
+(if (= (exists "CMR2:Game/Bigfiles/common.bfl" (noreq)) 1)
+  (set #cd "CMR2:"))
+(if (= #cd "")
+  (if (> @user-level 0)
+    (set #cd
+      (askdir
+        (prompt "Where is the Colin McRae Rally 2.0 PC CD?")
+        (help "Choose the CD volume, or cancel to install without the game data.")
+        (default #parent)
+        (disk)))))
+
+(if (<> #cd "")
+  (if (= (exists (tackon #cd "Game/Bigfiles/common.bfl") (noreq)) 1)
+    (
+      (if (= (exists (tackon #dest "Data") (noreq)) 0)
+        (makedir (tackon #dest "Data")))
+      (copyfiles (source (tackon #cd "Game")) (dest (tackon #dest "Data/Game")) (all))
+      (copyfiles (source (tackon #cd "FrontEnd")) (dest (tackon #dest "Data/FrontEnd")) (all))
+      (copyfiles (source (tackon #cd "Sounds")) (dest (tackon #dest "Data/Sounds")) (all))
+      (copyfiles (source (tackon #cd "CountrySpecific")) (dest (tackon #dest "Data/CountrySpecific")) (all))
+      (copyfiles (source (tackon #cd "SetupRep")) (dest (tackon #dest "Data/SetupRep")) (all))
+    )
+    (message (cat "The drawer you chose does not contain Game/Bigfiles/common.bfl. "
+                  "The game is installed without its data."))))
+
+(if (> @user-level 0)
+  (if (<> (exists (tackon #dest "Data/Game/Bigfiles/common.bfl") (noreq)) 1)
+    (message
+      (cat "To add the game data, mount the CMR 2.0 CD and run this installer again.\n\n"
+           "You can also copy Game, FrontEnd, Sounds, CountrySpecific and SetupRep into "
+           (tackon #dest "Data") "."))))
+
+(complete 100)
+(exit (cat "OpenCMR2 " #app-version " is installed in " #dest ".\n\n"
+           "Double-click the opencmr2 icon to play. "
+           "If the data is missing, mount the PC CD and run the installer again.\n\n"
+           "On first launch the game creates opencmr2.ini. "
+           "Set the language and SKU there if you use a different edition."))
