@@ -195,6 +195,9 @@ GfxExecutor *Gfx_CreateGpuExecutor(void);
 GfxExecutor *Gfx_CreateNullExecutor(void);
 // Whether SDL_GPU has a hardware device on this system (gfx_gpu.cpp).
 bool Gfx_GpuIsAvailable(void);
+#ifdef __MORPHOS__
+unsigned Gfx_MorphosVramMB(void);
+#endif
 #ifdef OPENCMR2_RENDERER_GL
 GfxExecutor *Gfx_CreateGlExecutor(void);
 // Sets up an OpenGL 3.3 context's attributes; returns the window flags it

@@ -13,6 +13,10 @@
 #define ULONG MOS_ULONG
 #define BOOL MOS_BOOL
 #include <GL/gl.h>
+#ifdef __MORPHOS__
+#include <proto/intuition.h>
+#include <intuition/monitorclass.h>
+#endif
 #undef BYTE
 #undef WORD
 #undef LONG
@@ -30,6 +34,25 @@
 #include <algorithm>
 
 namespace {
+
+#ifdef __MORPHOS__
+unsigned QueryVramMB()
+{
+    const char *env = getenv("OPENCMR2_VRAM_MB");
+    if (env != NULL && *env != '\0')
+        return (unsigned)atoi(env);
+    struct Screen *scr = LockPubScreen(NULL);
+    if (scr == NULL)
+        return 0;
+    unsigned int mon = 0, mem = 0;
+    if (GetAttr(SA_MonitorObject, (Object *)scr, &mon) && mon != 0)
+        GetAttr(MA_MemorySize, (Object *)mon, &mem);
+    UnlockPubScreen(NULL, scr);
+    return (unsigned)(mem >> 20);
+}
+#else
+unsigned QueryVramMB() { return 0; }
+#endif
 
 void Color(DWORD c, float out[4])
 {
@@ -206,7 +229,6 @@ struct LightKey {
     GfxLight lights[8];
     GfxMatrix view;
 };
-struct ModelKey { int tl; GfxMatrix world, view; };
 struct ProjKey { int tl, flip; float w, h; GfxMatrix projection; };
 struct ViewKey { GLint viewport[4], scissor[4]; float minZ, maxZ; };
 struct StageEnvKey {
@@ -224,7 +246,7 @@ struct Cache {
     RasterKey raster;
     FogKey fog;
     LightKey light;
-    ModelKey model;
+    int modelTL;
     ProjKey proj;
     ViewKey view;
     StageKey stage[2];
@@ -262,13 +284,13 @@ struct SliceBounds {
 };
 
 struct TglVertexBuffer {
-    GLuint vbo = 0;
     uint32_t version = 0;
     uint32_t vertexCount = 0;
     bool opaqueAlpha = false;
     bool fullBoundsValid = false;
     float fullCenter[3] = {};
     float fullHalfDiag = 0.0f;
+    std::vector<StaticVertex> verts;
     std::vector<SliceBounds> slices;
 };
 
@@ -282,7 +304,8 @@ struct Executor : GfxExecutor {
     bool directPresent = false;
     GLuint white = 0, present = 0, saved = 0, fogRamp = 0;
     int savedW = 0, savedH = 0, savedUsedW = 0, savedUsedH = 0;
-    bool smooth = true, hasFogCoord = false, hasSecondaryColor = false, hasVBO = false, fogUnit2 = false;
+    bool smooth = true, hasFogCoord = false, hasSecondaryColor = false, fogUnit2 = false;
+    bool lowVram = false, dropTopMip = false;
     int fogUnit = -1;
     DWORD fogColor = 0;
     int swapInterval = -2, shownW = 0, shownH = 0;
@@ -305,9 +328,6 @@ struct Executor : GfxExecutor {
     float viewMirrored[16] = {};
     uint32_t cachedWorldScaleGen = 0;
     float cachedWorldScale = 1.0f;
-    GLuint boundVbo = 0;
-    bool boundSet0 = false, boundSet1 = false, boundVboPtrsValid = false, boundVboHasNormal = false, boundVboHasUv1 = false;
-    bool vboStaleClientPtrs = false;
     int clientTexUnit = -1;
     uint32_t laGen = 0;
     bool laHasPointLight = false, laHasFlat = false, laLitLightsOk = false;
@@ -331,15 +351,10 @@ struct Executor : GfxExecutor {
     GfxViewport drawViewport;
     int arrays[4] = { -1, -1, 1, 1 }; // secondary colour, fog coord, normal, texcoord1
     std::vector<Vertex> scratch;
-    std::vector<StaticVertex> staticScratch;
-    std::vector<uint16_t> rebasedIndices;
     std::vector<uint8_t> pixels;
-    std::vector<GfxVertexBuffer *> vbos;
 
     ~Executor() override
     {
-        while (!vbos.empty())
-            DestroyVertexBuffer(vbos.back());
         if (context != nullptr) {
             if (litProgram != 0)
                 glDeleteProgram(litProgram);
@@ -353,18 +368,6 @@ struct Executor : GfxExecutor {
                 glDeleteTextures(1, &fogRamp);
             SDL_GL_DestroyContext(context);
         }
-    }
-
-    void UnbindVbo()
-    {
-        if (boundVbo != 0) {
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-            boundVbo = 0;
-            vboStaleClientPtrs = true;
-        }
-        boundVboPtrsValid = false;
-        boundVboHasNormal = false;
-        boundVboHasUv1 = false;
     }
 
     void ClientTexUnit(int unit)
@@ -396,7 +399,6 @@ struct Executor : GfxExecutor {
         fadeBlendActive = false;
         clientTexUnit = -1;
         UseProgram(false);
-        UnbindVbo();
     }
 
     void BindUnit0(GLenum kind, GLuint id)
@@ -411,7 +413,7 @@ struct Executor : GfxExecutor {
         lastState = nullptr;
     }
 
-    GLuint Texture2D(int w, int h, const void *data)
+    GLuint Texture2D(int w, int h, const void *data, GLint internal = GL_RGB)
     {
         GLuint id;
         glGenTextures(1, &id);
@@ -420,7 +422,7 @@ struct Executor : GfxExecutor {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        glTexImage2D(GL_TEXTURE_2D, 0, internal, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
         return id;
     }
 
@@ -441,13 +443,16 @@ struct Executor : GfxExecutor {
         SDL_GL_MakeCurrent(window, context);
         const char *ext = (const char *)glGetString(GL_EXTENSIONS);
         auto has = [ext](const char *name) { return ext != NULL && strstr(ext, name) != NULL; };
-        Sys_Log("gfx: TinyGL %s, %s; fog_coord %d secondary_color %d texture_env_combine %d cube_map %d",
-                (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION), has("GL_EXT_fog_coord"),
-                has("GL_EXT_secondary_color"), has("GL_ARB_texture_env_combine"), has("GL_ARB_texture_cube_map"));
+        unsigned vramMB = QueryVramMB();
         hasFogCoord = has("GL_EXT_fog_coord");
         hasSecondaryColor = has("GL_EXT_secondary_color");
-        hasVBO = has("GL_ARB_vertex_buffer_object") && !getenv("OPENCMR2_TINYGL_NO_VBO");
+        lowVram = vramMB > 0 && vramMB <= 32;
+        dropTopMip = vramMB > 0 && vramMB <= 32;
         smooth = Platform_GetSettingInt("video.smooth_scaling", 1) != 0;
+        Sys_Log("gfx: TinyGL %s, %s; vram %uMB low_vram %d fog_coord %d secondary_color %d combine %d cube %d",
+                (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION), vramMB,
+                lowVram, hasFogCoord, hasSecondaryColor, has("GL_ARB_texture_env_combine"),
+                has("GL_ARB_texture_cube_map"));
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         // All pack reads are 4-byte GL_RGBA; alignment 4 avoids TinyGL R500 pack=1 issues.
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -541,7 +546,8 @@ struct Executor : GfxExecutor {
         capW = width;
         capH = height;
         if (directPresent || backX != 0 || backY != 0 || width != backW || height != backH) {
-            glDeleteTextures(1, &present);
+            if (present != 0)
+                glDeleteTextures(1, &present);
             present = 0;
             directPresent = false;
             backX = 0;
@@ -558,7 +564,6 @@ struct Executor : GfxExecutor {
             SDL_ShowWindow(window);
             Gfx_SetWindowMode(window, true, capW, capH);
         }
-        SDL_SyncWindow(window);
         Invalidate();
         AdoptWindowSize();
         if (target == NULL) {
@@ -587,7 +592,8 @@ struct Executor : GfxExecutor {
             int nx = rect.x;
             int ny = sh - rect.y - rect.height;
             if (!directPresent || nx != backX || ny != backY || rect.width != backW || rect.height != backH) {
-                glDeleteTextures(1, &present);
+                if (present != 0)
+                    glDeleteTextures(1, &present);
                 present = 0;
                 directPresent = true;
                 backX = nx;
@@ -610,7 +616,8 @@ struct Executor : GfxExecutor {
         if (directPresent || backX != 0 || backY != 0 || bw != backW || bh != backH) {
             if (bw != capW || bh != capH)
                 Sys_Log("gfx: %dx%d asked, the window took %dx%d", capW, capH, bw, bh);
-            glDeleteTextures(1, &present);
+            if (present != 0)
+                glDeleteTextures(1, &present);
             present = 0;
             directPresent = false;
             backX = 0;
@@ -667,24 +674,30 @@ struct Executor : GfxExecutor {
     void Upload(GfxTexture *t, TglTexture *g)
     {
         bool cube = (t->flags & GFX_TEXTURE_CUBE) != 0, bump = t->format == GFX_FORMAT_BUMP_DUDVL;
+        int startMip = (dropTopMip && !cube && t->mipLevels > 1 && (t->width > 128 || t->height > 128)) ? 1 : 0;
+        int uploadLevels = t->mipLevels - startMip;
         BindUnit0(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, g->id);
         if (!g->specified)
-            glTexParameteri(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, t->mipLevels - 1);
-        GLint internal = t->format == GFX_FORMAT_BGRX8 || bump ? GL_RGB : GL_RGBA;
+            glTexParameteri(cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, uploadLevels - 1);
+        // On <=32 MB VRAM, pack textures to 16-bit (GL_RGB5 / GL_RGBA4, -50% VRAM);
+        // GL_RGB5_A1 drops car body geometry on TinyGL R300.
+        GLint internal = lowVram ? (t->format == GFX_FORMAT_BGRX8 || bump ? GL_RGB5 : GL_RGBA4)
+                                 : (t->format == GFX_FORMAT_BGRX8 || bump ? GL_RGB : GL_RGBA);
         for (int f = 0; f < (cube ? 6 : 1); f++)
-            for (int m = 0; m < t->mipLevels; m++) {
+            for (int m = startMip; m < t->mipLevels; m++) {
+                int dstMip = m - startMip;
                 int w = std::max(1, t->width >> m), h = std::max(1, t->height >> m);
+                GLenum face = cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + f : GL_TEXTURE_2D;
                 const void *data = t->levels[f][m].data();
                 if (!bump) {
                     ToBytes(t->format, t->levels[f][m].data(), w, h);
                     data = pixels.data();
                 }
-                GLenum face = cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + f : GL_TEXTURE_2D;
                 GLenum format = bump ? GL_RGB : GL_RGBA;
                 if (g->specified)
-                    glTexSubImage2D(face, m, 0, 0, w, h, format, GL_UNSIGNED_BYTE, data);
+                    glTexSubImage2D(face, dstMip, 0, 0, w, h, format, GL_UNSIGNED_BYTE, data);
                 else
-                    glTexImage2D(face, m, internal, w, h, 0, format, GL_UNSIGNED_BYTE, data);
+                    glTexImage2D(face, dstMip, internal, w, h, 0, format, GL_UNSIGNED_BYTE, data);
             }
         g->specified = true;
     }
@@ -709,26 +722,32 @@ struct Executor : GfxExecutor {
         TglTexture *g = (TglTexture *)t->gpu;
         if (g == NULL)
             return;
-        if (context != nullptr)
+        for (int i = 0; i < 2; i++) {
+            if (cache.stage[i].texture == g->id) {
+                cache.stage[i].texture = ~0u;
+                lastStageTexGen[i] = 0;
+                lastState = nullptr;
+            }
+        }
+        if (context != nullptr && g->id != 0)
             glDeleteTextures(1, &g->id);
         delete g;
         t->gpu = NULL;
         Invalidate();
     }
 
+    // Stream static meshes from cached System-RAM arrays through TinyGL's GART
+    // ring instead of GPU VBOs: r300.library evicts VRAM VBOs without re-upload.
     TglVertexBuffer *EnsureVertexBuffer(GfxVertexBuffer *b)
     {
         TglVertexBuffer *g = (TglVertexBuffer *)b->gpu;
-        if (g == nullptr) {
+        if (g == nullptr)
             b->gpu = g = new TglVertexBuffer;
-            glGenBuffers(1, &g->vbo);
-            vbos.push_back(b);
-        }
         if (g->version != b->version) {
             const uint32_t count = (uint32_t)b->vertices.size();
-            staticScratch.resize(count);
+            g->verts.resize(count);
             const GfxVertex *src = b->vertices.data();
-            StaticVertex *dst = staticScratch.data();
+            StaticVertex *dst = g->verts.data();
             uint32_t alphaAnd = 0xff000000u;
             for (uint32_t i = 0; i < count; i++) {
                 const GfxVertex &v = src[i];
@@ -747,10 +766,6 @@ struct Executor : GfxExecutor {
                 o.uv[1][0] = v.u1;
                 o.uv[1][1] = v.v1;
             }
-            glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
-            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(count * sizeof(StaticVertex)), dst, GL_STATIC_DRAW);
-            boundVbo = g->vbo;
-            boundVboPtrsValid = false;
             g->version = b->version;
             g->vertexCount = count;
             g->opaqueAlpha = (alphaAnd & 0xff000000u) == 0xff000000u;
@@ -765,15 +780,6 @@ struct Executor : GfxExecutor {
         TglVertexBuffer *g = (TglVertexBuffer *)b->gpu;
         if (g == nullptr)
             return;
-        if (boundVbo == g->vbo)
-            UnbindVbo();
-        if (context != nullptr && g->vbo != 0)
-            glDeleteBuffers(1, &g->vbo);
-        auto it = std::find(vbos.begin(), vbos.end(), b);
-        if (it != vbos.end()) {
-            *it = vbos.back();
-            vbos.pop_back();
-        }
         delete g;
         b->gpu = nullptr;
     }
@@ -957,7 +963,8 @@ struct Executor : GfxExecutor {
             int limW = winW > 0 ? winW : backW, limH = winH > 0 ? winH : backH;
             int w = std::min(next->width, limW), h = std::min(next->height, limH);
             if (w > savedW || h > savedH) {
-                glDeleteTextures(1, &saved);
+                if (saved != 0)
+                    glDeleteTextures(1, &saved);
                 savedW = Pow2(std::max(w, savedW));
                 savedH = Pow2(std::max(h, savedH));
                 saved = Texture2D(savedW, savedH, NULL);
@@ -1192,7 +1199,7 @@ struct Executor : GfxExecutor {
         EnsureViewMirrored(s);
         glMatrixMode(GL_MODELVIEW);
         glLoadMatrixf(viewMirrored);
-        memset(&cache.model, 0xff, sizeof(cache.model));
+        cache.modelTL = -1;
         lastModelWorldGen = 0;
         lastModelViewGen = 0;
 
@@ -1288,17 +1295,17 @@ struct Executor : GfxExecutor {
     {
         const bool flip = target != NULL;
         if (tl) {
-            if (cache.model.tl != 1) {
-                cache.model.tl = 1;
+            if (cache.modelTL != 1) {
+                cache.modelTL = 1;
                 lastModelWorldGen = 0;
                 lastModelViewGen = 0;
                 glMatrixMode(GL_MODELVIEW);
                 glLoadIdentity();
             }
-        } else if (cache.model.tl != 0 || lastModelWorldGen != s.worldGen || lastModelViewGen != s.viewGen) {
+        } else if (cache.modelTL != 0 || lastModelWorldGen != s.worldGen || lastModelViewGen != s.viewGen) {
             lastModelWorldGen = s.worldGen;
             lastModelViewGen = s.viewGen;
-            cache.model.tl = 0;
+            cache.modelTL = 0;
             EnsureViewMirrored(s);
             glMatrixMode(GL_MODELVIEW);
             if (s.worldIdentity) {
@@ -1990,14 +1997,11 @@ struct Executor : GfxExecutor {
         const bool needStage1 = s.stages[0].colorOp != GFX_TOP_DISABLE && s.stages[1].colorOp != GFX_TOP_DISABLE;
         const bool set0 = (s.stages[0].texCoordIndex & 0xffff) == 1, set1 = (s.stages[1].texCoordIndex & 0xffff) == 1;
 
-        // Static VBO fast path: skip per-frame vertex conversion, AABB scan, and
-        // CPU FlatEmissive loops when the draw can stream directly from its VBO.
-        // Avoid glDrawArrays >= 1000 on VBOs (TinyGL caps non-indexed VBO draws),
-        // and bind VBO pointers at offset 0 (rebasing indices for sliced draws).
+        // Cached System-RAM static mesh fast path: skip per-frame vertex conversion,
+        // AABB scan, and CPU FlatEmissive loops without allocating VRAM VBOs.
         const bool wantFade = target == NULL && !tl && s.fadeEnd > s.fadeStart;
         const uint32_t firstVertex = c.buffer != NULL ? c.firstVertexByte / (uint32_t)sizeof(StaticVertex) : 0;
-        if (hasVBO && !tl && c.buffer != NULL && !needEmulatedFog && !fogCoord && !needSpec &&
-            (c.firstIndex != ~0u ? (firstVertex + c.vertexCount <= 65536u) : (c.vertexCount < 1000))) {
+        if (!tl && c.buffer != NULL && !needEmulatedFog && !fogCoord && !needSpec) {
             TglVertexBuffer *g = (TglVertexBuffer *)c.buffer->gpu;
             if (g == nullptr || g->version != c.buffer->version)
                 g = EnsureVertexBuffer(c.buffer);
@@ -2054,56 +2058,27 @@ struct Executor : GfxExecutor {
                 const bool needNormal = glsl || (!cpu && s.lighting) || needReflect;
                 SetArray(2, GL_NORMAL_ARRAY, needNormal);
                 SetTexCoord1Array(needStage1);
-                const bool sameVbo = boundVboPtrsValid && boundVbo == g->vbo;
-                if (!sameVbo || boundSet0 != set0 || (needNormal && !boundVboHasNormal) ||
-                    (needStage1 && (!boundVboHasUv1 || boundSet1 != set1))) {
-                    const GLsizei stride = sizeof(StaticVertex);
-                    if (boundVbo != g->vbo) {
-                        glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
-                        boundVbo = g->vbo;
-                    }
-                    if (!sameVbo) {
-                        glVertexPointer(3, GL_FLOAT, stride, (const void *)offsetof(StaticVertex, pos));
-                        glColorPointer(4, GL_UNSIGNED_BYTE, stride, (const void *)offsetof(StaticVertex, color));
-                        boundVboHasNormal = false;
-                        boundVboHasUv1 = false;
-                        boundVboPtrsValid = true;
-                    }
-                    if (!sameVbo || boundSet0 != set0) {
-                        ClientTexUnit(0);
-                        glTexCoordPointer(2, GL_FLOAT, stride, (const void *)(offsetof(StaticVertex, uv) + (set0 ? 8 : 0)));
-                        boundSet0 = set0;
-                    }
-                    if (needNormal && !boundVboHasNormal) {
-                        glNormalPointer(GL_FLOAT, stride, (const void *)offsetof(StaticVertex, normal));
-                        boundVboHasNormal = true;
-                    }
-                    if (needStage1 && (!boundVboHasUv1 || boundSet1 != set1)) {
-                        ClientTexUnit(1);
-                        glTexCoordPointer(2, GL_FLOAT, stride, (const void *)(offsetof(StaticVertex, uv) + (set1 ? 8 : 0)));
-                        boundSet1 = set1;
-                        boundVboHasUv1 = true;
-                    }
+                const GLsizei stride = sizeof(StaticVertex);
+                const StaticVertex *v = g->verts.data() + firstVertex;
+                glVertexPointer(3, GL_FLOAT, stride, v->pos);
+                glColorPointer(4, GL_UNSIGNED_BYTE, stride, v->color);
+                ClientTexUnit(0);
+                glTexCoordPointer(2, GL_FLOAT, stride, v->uv[set0 ? 1 : 0]);
+                if (needNormal)
+                    glNormalPointer(GL_FLOAT, stride, v->normal);
+                if (needStage1) {
+                    ClientTexUnit(1);
+                    glTexCoordPointer(2, GL_FLOAT, stride, v->uv[set1 ? 1 : 0]);
                 }
-                if (c.firstIndex != ~0u) {
-                    const uint16_t *idx = &frame.indices[c.firstIndex];
-                    if (firstVertex != 0) {
-                        rebasedIndices.resize(c.indexCount);
-                        uint16_t *out = rebasedIndices.data();
-                        const uint16_t bias = (uint16_t)firstVertex;
-                        for (uint32_t i = 0; i < c.indexCount; i++)
-                            out[i] = (uint16_t)(idx[i] + bias);
-                        idx = out;
-                    }
-                    glDrawElements(PrimitiveMode(c.primitive), (GLsizei)c.indexCount, GL_UNSIGNED_SHORT, idx);
-                } else {
-                    glDrawArrays(PrimitiveMode(c.primitive), (GLint)firstVertex, (GLsizei)c.vertexCount);
-                }
+                if (c.firstIndex != ~0u)
+                    glDrawElements(PrimitiveMode(c.primitive), (GLsizei)c.indexCount, GL_UNSIGNED_SHORT,
+                                   &frame.indices[c.firstIndex]);
+                else
+                    glDrawArrays(PrimitiveMode(c.primitive), 0, (GLsizei)c.vertexCount);
                 return;
             }
         }
 
-        UnbindVbo();
         const bool needBounds = hasPointLight;
         const bool depthFog = !tl && emulatedFog.kind == FOG_DEPTH;
         const float invFogRange = (emulatedFog.kind == FOG_DEPTH || emulatedFog.kind == FOG_W)
@@ -2249,13 +2224,15 @@ struct Executor : GfxExecutor {
             }
             const float invRange = 1.0f / (s.fadeEnd - s.fadeStart);
             const float fadeA = s.fadeEnd * invRange;
+            const float fadeStart2 = s.fadeStart * s.fadeStart;
             for (uint32_t i = 0; i < c.vertexCount; i++) {
                 const float x = dst[i].pos[0], y = dst[i].pos[1], z = dst[i].pos[2];
                 const float ex = x * wv[0] + y * wv[4] + z * wv[8] + wv[12];
                 const float ey = x * wv[1] + y * wv[5] + z * wv[9] + wv[13];
                 const float ez = x * wv[2] + y * wv[6] + z * wv[10] + wv[14];
-                const float dist = sqrtf(ex * ex + ey * ey + ez * ez);
-                if (dist > s.fadeStart) {
+                const float dist2 = ex * ex + ey * ey + ez * ez;
+                if (dist2 > fadeStart2) {
+                    const float dist = sqrtf(dist2);
                     float df = std::clamp(fadeA - dist * invRange, 0.0f, 1.0f);
                     df = df * df * (3.0f - 2.0f * df);
                     dst[i].color[3] = (uint8_t)(dst[i].color[3] * df + 0.5f);
@@ -2269,8 +2246,8 @@ struct Executor : GfxExecutor {
                                          (cache.stage[1].env.kind > 0 && cache.stage[1].env.reflect));
         const bool needNormal = !tl && (glsl || (!cpu && s.lighting) || needReflect);
         SetArray(2, GL_NORMAL_ARRAY, needNormal);
-        glVertexPointer(4, GL_FLOAT, stride, dst->pos);
-        if (needNormal || vboStaleClientPtrs)
+        glVertexPointer(tl ? 4 : 3, GL_FLOAT, stride, dst->pos);
+        if (needNormal)
             glNormalPointer(GL_FLOAT, stride, dst->normal);
         glColorPointer(4, GL_UNSIGNED_BYTE, stride, dst->color);
         const int fogStage = needEmulatedFog ? WantedFogUnit(s) : -1;
@@ -2279,11 +2256,10 @@ struct Executor : GfxExecutor {
             ClientTexUnit(0);
             glTexCoordPointer(2, GL_FLOAT, stride, dst->uv[0]);
         }
-        if ((needStage1 || vboStaleClientPtrs) && fogStage != 1) {
+        if (needStage1 && fogStage != 1) {
             ClientTexUnit(1);
             glTexCoordPointer(2, GL_FLOAT, stride, dst->uv[1]);
         }
-        vboStaleClientPtrs = false;
         if (needEmulatedFog || fogUnit2)
             EmulateFog(s, stride, dst);
         SetArray(0, GL_SECONDARY_COLOR_ARRAY, colorSum);
@@ -2305,10 +2281,8 @@ struct Executor : GfxExecutor {
         if (context == nullptr)
             return;
         AdoptWindowSize(stretch);
-        if (hasVBO) {
-            for (GfxVertexBuffer *b : frame.buffers)
-                EnsureVertexBuffer(b);
-        }
+        for (GfxVertexBuffer *b : frame.buffers)
+            EnsureVertexBuffer(b);
         lastState = nullptr;
         for (const GfxCommand &c : frame.commands) {
             if (c.type == GFX_CMD_TARGET)
@@ -2319,7 +2293,6 @@ struct Executor : GfxExecutor {
                 Draw(frame, c);
             // GFX_CMD_BACKDROP: TinyGL fades horizon geometry via back-buffer alpha blending.
         }
-        UnbindVbo();
         SetTarget(NULL);
         if (present)
             Present(readback, vsync, stretch);
@@ -2421,7 +2394,7 @@ struct Executor : GfxExecutor {
             PresentationRect rect = GetPresentationRect(backW, backH, sw, sh, stretch);
             if (sw != backW || sh != backH || rect.width != backW || rect.height != backH) {
                 if (present == 0)
-                    present = Texture2D(Pow2(backW), Pow2(backH), NULL);
+                    present = Texture2D(Pow2(backW), Pow2(backH), NULL, lowVram ? GL_RGB5 : GL_RGB);
                 BindUnit0(GL_TEXTURE_2D, present);
                 glDisable(GL_SCISSOR_TEST);
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, backW, backH);
@@ -2438,6 +2411,11 @@ struct Executor : GfxExecutor {
 
 } // namespace
 
+unsigned Gfx_MorphosVramMB(void)
+{
+    return QueryVramMB();
+}
+
 GfxExecutor *Gfx_CreateGlExecutor(void)
 {
     return new Executor;
@@ -2445,8 +2423,9 @@ GfxExecutor *Gfx_CreateGlExecutor(void)
 
 unsigned long long Gfx_PrepareGlWindow(void)
 {
+    unsigned vramMB = QueryVramMB();
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, (vramMB > 0 && vramMB <= 32) ? 16 : 24);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
     return SDL_WINDOW_OPENGL;
 }

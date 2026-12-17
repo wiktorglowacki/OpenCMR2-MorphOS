@@ -174,19 +174,12 @@ void RecordDraw(int primitive, bool transformed, const void *vertices, DWORD ver
     }
     if (vertexCount == 0 || s_executor == NULL)
         return;
-    std::vector<uint16_t> fan;
-    if (primitive == GFX_TRIANGLEFAN) {
+    const bool isFan = primitive == GFX_TRIANGLEFAN;
+    if (isFan) {
         DWORD n = indices ? indexCount : vertexCount;
-        for (DWORD i = 1; i + 1 < n; i++) {
-            fan.push_back(indices ? indices[0] : 0);
-            fan.push_back(indices ? indices[i] : (uint16_t)i);
-            fan.push_back(indices ? indices[i + 1] : (uint16_t)(i + 1));
-        }
-        primitive = GFX_TRIANGLELIST;
-        indices = fan.data();
-        indexCount = (DWORD)fan.size();
-        if (indexCount == 0)
+        if (n < 3)
             return;
+        primitive = GFX_TRIANGLELIST;
     }
 
     GfxCommand cmd = {};
@@ -205,7 +198,18 @@ void RecordDraw(int primitive, bool transformed, const void *vertices, DWORD ver
         size_t stride = transformed ? sizeof(GfxTLVertex) : sizeof(GfxVertex);
         cmd.firstVertexByte = AppendVertices(vertices, vertexCount * stride, stride);
     }
-    if (indices != NULL) {
+    if (isFan) {
+        DWORD n = indices ? indexCount : vertexCount;
+        cmd.firstIndex = (uint32_t)s_frame.indices.size();
+        cmd.indexCount = (n - 2) * 3;
+        s_frame.indices.reserve(s_frame.indices.size() + cmd.indexCount);
+        uint16_t i0 = indices ? indices[0] : 0;
+        for (DWORD i = 1; i + 1 < n; i++) {
+            s_frame.indices.push_back(i0);
+            s_frame.indices.push_back(indices ? indices[i] : (uint16_t)i);
+            s_frame.indices.push_back(indices ? indices[i + 1] : (uint16_t)(i + 1));
+        }
+    } else if (indices != NULL) {
         cmd.firstIndex = (uint32_t)s_frame.indices.size();
         cmd.indexCount = indexCount;
         s_frame.indices.insert(s_frame.indices.end(), indices, indices + indexCount);
@@ -247,8 +251,16 @@ void BuildModes()
 
     s_modes.clear();
     LandscapeDesktopSize(&desktopW, &desktopH);
+    long long maxPixels = 0;
+#ifdef __MORPHOS__
+    unsigned vramMB = Gfx_MorphosVramMB();
+    if (vramMB > 0 && vramMB <= 32)
+        maxPixels = 800LL * 600LL;
+    else if (vramMB > 0 && vramMB <= 64)
+        maxPixels = 1920LL * 1080LL;
+#endif
     auto add = [&](int w, int h) {
-        if (w <= desktopW && h <= desktopH &&
+        if (w <= desktopW && h <= desktopH && (maxPixels == 0 || (long long)w * h <= maxPixels) &&
             std::find(s_modes.begin(), s_modes.end(), std::make_pair(w, h)) == s_modes.end())
             s_modes.push_back({ w, h });
     };
@@ -454,9 +466,14 @@ extern "C" void Gfx_GetDefaultDisplayMode(int *width, int *height)
     // the game was played at 1024x768, and 540 on Android's small screens.
     // Higher modes stay available for a sharper 3D picture.
 #ifdef __ANDROID__
-    const int lines = 540;
+    int lines = 540;
 #else
-    const int lines = 720;
+    int lines = 720;
+#endif
+#ifdef __MORPHOS__
+    unsigned vramMB = Gfx_MorphosVramMB();
+    if (vramMB > 0 && vramMB <= 32 && lines > 600)
+        lines = 600;
 #endif
     int desktopW, desktopH;
     LandscapeDesktopSize(&desktopW, &desktopH);
@@ -1048,7 +1065,11 @@ flushed:
     Gfx_DestroyTexture(texture->replacement);
     if (s_executor != NULL)
         s_executor->DestroyTexture(texture);
-    s_textures.erase(std::remove(s_textures.begin(), s_textures.end(), texture), s_textures.end());
+    auto it = std::find(s_textures.begin(), s_textures.end(), texture);
+    if (it != s_textures.end()) {
+        *it = s_textures.back();
+        s_textures.pop_back();
+    }
     for (int f = 1; f < 6; f++)
         delete texture->faceViews[f];
     delete texture;
@@ -1240,19 +1261,34 @@ extern "C" void Gfx_GenerateMipmaps(GfxTexture *texture)
         int dw = std::max(1, texture->width >> m), dh = std::max(1, texture->height >> m);
         const uint8_t *src = texture->levels[0][m - 1].data();
         uint8_t *dst = texture->levels[0][m].data();
-        for (int y = 0; y < dh; y++) {
-            for (int x = 0; x < dw; x++) {
-                int sum[4] = { 0, 0, 0, 0 };
-                for (int dy = 0; dy < 2; dy++)
-                    for (int dx = 0; dx < 2; dx++) {
-                        int sx = std::min(sw - 1, x * 2 + dx), sy = std::min(sh - 1, y * 2 + dy);
-                        const uint8_t *p = src + ((size_t)sy * sw + sx) * 4;
-                        for (int c = 0; c < 4; c++)
-                            sum[c] += p[c];
-                    }
-                uint8_t *q = dst + ((size_t)y * dw + x) * 4;
-                for (int c = 0; c < 4; c++)
-                    q[c] = (uint8_t)((sum[c] + 2) / 4);
+        if (sw >= 2 && sh >= 2) {
+            const size_t rowBytes = (size_t)sw * 4;
+            for (int y = 0; y < dh; y++) {
+                const uint8_t *r0 = src + (size_t)(y * 2) * rowBytes;
+                const uint8_t *r1 = r0 + rowBytes;
+                uint8_t *q = dst + (size_t)y * dw * 4;
+                for (int x = 0; x < dw; x++, r0 += 8, r1 += 8, q += 4) {
+                    q[0] = (uint8_t)((r0[0] + r0[4] + r1[0] + r1[4] + 2) >> 2);
+                    q[1] = (uint8_t)((r0[1] + r0[5] + r1[1] + r1[5] + 2) >> 2);
+                    q[2] = (uint8_t)((r0[2] + r0[6] + r1[2] + r1[6] + 2) >> 2);
+                    q[3] = (uint8_t)((r0[3] + r0[7] + r1[3] + r1[7] + 2) >> 2);
+                }
+            }
+        } else {
+            for (int y = 0; y < dh; y++) {
+                for (int x = 0; x < dw; x++) {
+                    int sum[4] = { 0, 0, 0, 0 };
+                    for (int dy = 0; dy < 2; dy++)
+                        for (int dx = 0; dx < 2; dx++) {
+                            int sx = std::min(sw - 1, x * 2 + dx), sy = std::min(sh - 1, y * 2 + dy);
+                            const uint8_t *p = src + ((size_t)sy * sw + sx) * 4;
+                            for (int c = 0; c < 4; c++)
+                                sum[c] += p[c];
+                        }
+                    uint8_t *q = dst + ((size_t)y * dw + x) * 4;
+                    for (int c = 0; c < 4; c++)
+                        q[c] = (uint8_t)((sum[c] + 2) >> 2);
+                }
             }
         }
     }
@@ -1376,6 +1412,31 @@ void Gfx_SetWindowMode(SDL_Window *window, bool fullscreen, int width, int heigh
 {
     if (window == NULL)
         return;
+#ifdef __MORPHOS__
+    // Open a dedicated MorphOS Intuition screen at the requested resolution
+    // (LAmiga+M switching, exact mode switch, no Ambient compositor overhead),
+    // except when the closest mode matches Ambient (avoiding same-mode Radeon shear).
+    static bool s_exclusiveFullscreen = false;
+    if (fullscreen) {
+        SDL_DisplayID disp = SDL_GetDisplayForWindow(window);
+        if (disp == 0)
+            disp = SDL_GetPrimaryDisplay();
+        const SDL_DisplayMode *desk = disp ? SDL_GetDesktopDisplayMode(disp) : NULL;
+        SDL_DisplayMode closest;
+        if (desk != NULL &&
+            SDL_GetClosestFullscreenDisplayMode(disp, width, height, 0.0f, false, &closest) &&
+            (closest.w != desk->w || closest.h != desk->h)) {
+            SDL_SetWindowFullscreenMode(window, &closest);
+            s_exclusiveFullscreen = true;
+        } else if (s_exclusiveFullscreen) {
+            SDL_SetWindowFullscreenMode(window, NULL);
+            s_exclusiveFullscreen = false;
+        }
+    } else if (s_exclusiveFullscreen) {
+        SDL_SetWindowFullscreenMode(window, NULL);
+        s_exclusiveFullscreen = false;
+    }
+#endif
     SDL_SetWindowFullscreen(window, fullscreen);
     if (!fullscreen)
     {
@@ -1387,15 +1448,18 @@ void Gfx_SetWindowMode(SDL_Window *window, bool fullscreen, int width, int heigh
         SDL_SetWindowSize(window, width * scale, height * scale);
         SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     }
+#ifndef __MORPHOS__
     // The window manager applies a mode change and resize on its own time,
     // and may give less than asked (a window cannot be larger than the
     // screen): wait for it, so the caller can see what the window became.
     SDL_SyncWindow(window);
+#endif
 }
 
 bool Gfx_FrameHashWanted(void)
 {
-    return getenv("OPENCMR2_FRAME_HASH") != NULL;
+    static const bool wanted = getenv("OPENCMR2_FRAME_HASH") != NULL;
+    return wanted;
 }
 
 void Gfx_HashFrame(const uint8_t *bgra, int width, int height)
@@ -1406,10 +1470,22 @@ void Gfx_HashFrame(const uint8_t *bgra, int width, int height)
     static unsigned frame;
     if (file == NULL)
         return;
-    const size_t bytes = (size_t)width * height * 4;
+    const size_t pixels = (size_t)width * height;
     uint64_t h = 14695981039346656037ull;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    const uint32_t *words = (const uint32_t *)bgra;
+    for (size_t i = 0; i < pixels; i++) {
+        uint32_t w = words[i];
+        h = (h ^ (w & 0xffu)) * 1099511628211ull;
+        h = (h ^ ((w >> 8) & 0xffu)) * 1099511628211ull;
+        h = (h ^ ((w >> 16) & 0xffu)) * 1099511628211ull;
+        h = (h ^ ((w >> 24) & 0xffu)) * 1099511628211ull;
+    }
+#else
+    const size_t bytes = pixels * 4;
     for (size_t i = 0; i < bytes; i++)
         h = (h ^ bgra[i]) * 1099511628211ull;
+#endif
     fprintf(file, "%u %dx%d %016llx\n", frame, width, height, (unsigned long long)h);
     if (dump != NULL && every > 0 && frame % every == 0) {
         char path[1024];
