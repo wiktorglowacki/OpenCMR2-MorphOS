@@ -1,15 +1,15 @@
 Short:        Colin McRae Rally 2.0 engine (OpenCMR2)
-Author:       Pablo Caño and contributors (OpenCMR2), MorphOS port by Vic Tor
+Author:       Pablo CaÃ±o and contributors (OpenCMR2), MorphOS port by Vic Tor
 Uploader:     Vic Tor <wiktor@excc.co>
 Type:         game/race
-Version:      1.0
+Version:      1.1
 Architecture: ppc-morphos >= 3.20
 Requires:     tinygl.library, sdl3.library 3.4 (SDL3 Libraries), the original
               Colin McRae Rally 2.0 PC CD
 Distribution: Aminet, MorphOS-Storage
 License:      GPL-3.0
 
-OpenCMR2-MorphOS 1.0 brings Colin McRae Rally 2.0 (Codemasters, 2000)
+OpenCMR2-MorphOS 1.1 brings Colin McRae Rally 2.0 (Codemasters, 2000)
 to PowerPC. It is based on OpenCMR2 1.7.0 and the CMR2Decomp project.
 SDL3 handles sound and input. TinyGL draws the game.
 
