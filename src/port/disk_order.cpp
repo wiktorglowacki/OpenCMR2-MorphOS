@@ -15,8 +15,28 @@
 
 void Disk_SwapValues(void *p, unsigned size, unsigned count)
 {
-    if (!PORT_BIG_ENDIAN)
+    if (!PORT_BIG_ENDIAN || count == 0)
         return;
+    if (size == 4) {
+        uint8_t *b = (uint8_t *)p;
+        for (; count--; b += 4) {
+            uint32_t v;
+            memcpy(&v, b, 4);
+            v = __builtin_bswap32(v);
+            memcpy(b, &v, 4);
+        }
+        return;
+    }
+    if (size == 2) {
+        uint8_t *b = (uint8_t *)p;
+        for (; count--; b += 2) {
+            uint16_t v;
+            memcpy(&v, b, 2);
+            v = __builtin_bswap16(v);
+            memcpy(b, &v, 2);
+        }
+        return;
+    }
     for (uint8_t *b = (uint8_t *)p; count--; b += size)
         for (unsigned i = 0; i < size / 2; i++) {
             uint8_t t = b[i];
@@ -487,7 +507,7 @@ const Format s_formats[] = {
     {"dat", ConvertFin},
     {"dds", ConvertDds},
     {"pcf", ConvertPcf},
-    {"grp", ConvertReplay, true}, // the game saves its own ghosts as standalone .grp files
+    {"grp", ConvertReplay},
     {"hor", ConvertHor},
     {"hpc", ConvertHpc},
     {"rpl", ConvertReplay},
@@ -521,8 +541,10 @@ static void ConvertFile(const char *name, void *data, uint32_t size, bool member
     if (dot == NULL)
         return;
     for (const Format &f : s_formats)
-        if (f.extension != NULL && strcasecmp(dot + 1, f.extension) == 0 && (member || !f.membersOnly))
+        if (f.extension != NULL && strcasecmp(dot + 1, f.extension) == 0 && (member || !f.membersOnly)) {
             f.convert((uint8_t *)data, size);
+            break;
+        }
 }
 
 void Disk_ConvertFile(const char *name, void *data, uint32_t size)

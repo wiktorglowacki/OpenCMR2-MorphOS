@@ -993,7 +993,7 @@ extern "C" BOOL Sys_CreateWindow(const char *title, BOOL fullscreen)
         Sys_Log("SDL_CreateWindow failed: %s", SDL_GetError());
         return FALSE;
     }
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__MORPHOS__)
     // On Windows, SDL takes the icon from the executable's resources.
     SDL_Surface *icon = SDL_LoadBMP_IO(SDL_IOFromConstMem(g_opencmr2_icon_bmp, sizeof(g_opencmr2_icon_bmp)), true);
     if (icon != NULL) {
@@ -1069,7 +1069,9 @@ extern "C" int Sys_MessageBox(const char *title, const char *text, int buttons)
     const bool fullscreen = s_window && (SDL_GetWindowFlags(s_window) & SDL_WINDOW_FULLSCREEN);
     if (fullscreen) {
         SDL_SetWindowFullscreen(s_window, false);
+#ifndef __MORPHOS__
         SDL_SyncWindow(s_window);
+#endif
     }
     int result = SYS_MESSAGEBOX_RESULT_CANCEL;
     if (!SDL_ShowMessageBox(&data, &result))
@@ -1106,6 +1108,9 @@ extern "C" void Sys_Fatal(const char *format, ...)
     va_end(args);
     Sys_Log("fatal: %s", line);
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenCMR2", line, s_window);
+#ifdef __MORPHOS__
+    Platform_Shutdown();
+#endif
     exit(1);
 }
 

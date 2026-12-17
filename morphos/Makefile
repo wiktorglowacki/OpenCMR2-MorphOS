@@ -10,7 +10,9 @@ CXX = $(GG)/bin/ppc-morphos-g++
 AR = $(GG)/bin/ppc-morphos-ar
 STRIP = $(GG)/bin/ppc-morphos-strip
 
-ARCH = -noixemul -mcpu=750 -mtune=7450
+CPU ?= 750
+TUNE ?= 7450
+ARCH = -noixemul -mcpu=$(CPU) -mtune=$(TUNE)
 SEM = -fwrapv -fno-strict-aliasing -fsigned-char -ffp-contract=off
 INC = -Igame -Isrc -Isrc/port/compat -Ithird_party/stb -Ithird_party/potrace -I$(B)/gen -I$(SDL3)/include
 CFLAGS = $(ARCH) -O2 $(SEM) $(INC) -std=gnu99
@@ -62,8 +64,14 @@ $(B)/gen/opencmr2_icon.h: cmake/embed_spirv.cmake res/opencmr2_icon.bmp res/open
 $(B)/src/render/outline_font.o: $(B)/gen/fonts_embedded.h
 $(B)/src/platform/sys.o: $(B)/gen/opencmr2_icon.h
 $(QIFIST:%=$(B)/game/%.o): GAMEFLAGS += -DCMR2_QIFIST
+HOT_GAME = CarPhysics TrackCollision Mesh Graphics Sector
+$(HOT_GAME:%=$(B)/game/%.o): CXXFLAGS += -O3 -fno-math-errno
+$(ZLIB_C:%.cpp=$(B)/%.o): CFLAGS += -O3 -fno-math-errno
 $(B)/src/render/gfx_core.o: CXXFLAGS += -DOPENCMR2_RENDERER_GL -O3 -fno-math-errno -ffp-contract=fast
 $(B)/src/render/gfx_tinygl.o: CXXFLAGS += -O3 -fno-math-errno -ffp-contract=fast
+$(B)/src/video/bink_decoder.o: CXXFLAGS += -O3 -fno-math-errno -ffp-contract=fast
+$(B)/src/audio/audio_sdl.o: CXXFLAGS += -O3 -fno-math-errno -ffp-contract=fast
+$(B)/src/port/disk_order.o: CXXFLAGS += -O3 -fno-math-errno -ffp-contract=fast
 
 $(B)/game/%.o: game/%.cpp
 	@mkdir -p $(@D)

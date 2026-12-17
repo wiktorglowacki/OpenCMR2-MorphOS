@@ -29,7 +29,7 @@
 (welcome (cat @app-name " " #app-version "\n\n"
               "Play Colin McRae Rally 2.0 on MorphOS with SDL3 and TinyGL.\n\n"
               "The installer copies the program and about 600 MB of game data from your original PC CD."))
-(set #parent "Work:Games")
+(set #parent (if (= (exists "Work:" (noreq)) 2) "Work:Games" "SYS:Games"))
 (if (> @user-level 0)
   (set #parent
     (askdir

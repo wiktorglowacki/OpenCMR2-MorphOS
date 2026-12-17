@@ -11,9 +11,20 @@
 #define SDL_MAIN_HANDLED
 #endif
 #include <SDL3/SDL_main.h>
+#ifdef __MORPHOS__
+#include <stdio.h>
+#include <stdlib.h>
+#endif
 
 int main(int argc, char **argv)
 {
+#ifdef __MORPHOS__
+    // Suppress libnix's CON: output window when launched from Ambient.
+    if (argc == 0 && getenv("OPENCMR2_DEBUG") == NULL) {
+        (void)freopen("NIL:", "w", stdout);
+        (void)freopen("NIL:", "w", stderr);
+    }
+#endif
     SDL_SetMainReady();
 #ifdef __MORPHOS__
     int result = Platform_InitMorphOS();

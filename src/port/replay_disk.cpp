@@ -64,5 +64,28 @@ bool ReplayDisk_Write(const ReplayStream *p, std::vector<unsigned char> &bytes) 
     }
     memcpy(bytes.data() + g_diskLayout_ReplayStream.diskSize,
            reinterpret_cast<const unsigned char *>(p) + sizeof(*p), payload);
+    if (PORT_BIG_ENDIAN) {
+        // Store little-endian on disk so saved .rpl/.grp files match PC format
+        // and reload cleanly through Disk_ConvertFile.
+        const uint32_t record = p->type == 0 ? sizeof(ReplayInputLane) : sizeof(ReplayStateLane);
+        const uint32_t events = p->type == 0 ? offsetof(ReplayInputLane, events) : offsetof(ReplayStateLane, events);
+        const uint32_t sample = p->type == 2 ? sizeof(ReplaySample) : 4;
+        uint8_t *q = bytes.data() + g_diskLayout_ReplayStream.diskSize;
+        for (int i = 0; i < p->laneCapacity; i++, q += record) {
+            if (p->type == 0) {
+                Disk_SwapRecords(q + offsetof(ReplayInputLane, partState), &g_diskLayout_CarPartSet, 1);
+                Disk_SwapRecords(q + offsetof(ReplayInputLane, carState), &g_diskLayout_Car, 1);
+                Disk_SwapValues(q + offsetof(ReplayInputLane, raceRecord), 4, 6);
+            } else {
+                Disk_SwapValues(q, 4, 7);
+            }
+            for (int k = 0; k < 10; k++)
+                Disk_SwapValues(q + events + k * sizeof(ReplayEvent), 2, 2);
+        }
+        if (p->type == 2)
+            Disk_SwapValues(q, 4, (unsigned)p->laneCapacity * (unsigned)p->samplesPerLane * 4);
+        Disk_SwapValues(q + (size_t)p->laneCapacity * (size_t)p->samplesPerLane * sample, 2, (unsigned)p->laneCapacity);
+        Disk_SwapRecords(bytes.data(), &g_diskLayout_ReplayStream, 1);
+    }
     return true;
 }
