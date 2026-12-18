@@ -6,7 +6,7 @@
 
 extern "C" int __stack = 4 * 1024 * 1024;
 __attribute__((used)) static const char s_version[] =
-    "$VER: " OPENCMR2_MORPHOS_NAME " " OPENCMR2_MORPHOS_VERSION " (17.12.2026)";
+    "$VER: " OPENCMR2_MORPHOS_NAME " " OPENCMR2_MORPHOS_VERSION " (18.12.2026)";
 
 GfxExecutor *Gfx_CreateGpuExecutor(void) { return Gfx_CreateNullExecutor(); }
 bool Gfx_GpuIsAvailable(void) { return false; }

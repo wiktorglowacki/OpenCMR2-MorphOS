@@ -1,4 +1,4 @@
-; $VER: OpenCMR2.install 1.1 (17.12.2026)
+; $VER: OpenCMR2.install 1.1.1 (18.12.2026)
 ; MorphOS installer for OpenCMR2.
 ;
 ; NOVICE installs to the default drawer without choosing a drawer. AVERAGE and EXPERT
@@ -8,7 +8,7 @@
 ; double-click OpenCMR2.install (or run MOSSYS:C/Installer OpenCMR2.install).
 
 (set @app-name "OpenCMR2-MorphOS")
-(set #app-version "1.1")
+(set #app-version "1.1.1")
 (set #min-major 3)
 (set #min-revision 20)
 
